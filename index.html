@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ATLAS — Breakout Advisor (Paper)</title>
-<link rel="icon" href="data:image/svg+xml,[STRIPPED]">
 <style>
 :root{--bg:#0d1117;--card:#161b22;--line:#30363d;--ink:#e6edf3;--mut:#8b949e;--acc:#58a6ff;--good:#3fb950;--bad:#f85149}
 *{box-sizing:border-box}
@@ -62,4 +61,80 @@ canvas{width:100%;height:140px;display:block}
 <div class="grid">
 <div class="stat"><b id="s-closed">–</b><span>Closed trades</span></div>
 <div class="stat"><b id="s-winrate">–</b><span>Win rate</span></div>
-<div class="stat
+<div class="stat"><b>20%</b><span>Breakeven needed</span></div>
+<div class="stat"><b id="s-totalr">–</b><span>Total R</span></div>
+<div class="stat"><b id="s-exp">–</b><span>Expectancy / trade</span></div>
+<div class="stat"><b id="s-wl">–</b><span>Wins / Losses</span></div>
+</div>
+<p class="note">R = risk per trade. Risk $10 per trade, +1R = +$10, −1R = −$10, target hit = +$40. Expect to lose about 3 of 4 trades; winners pay for losers.</p>
+</div>
+
+<div class="card">
+<div class="mut" style="margin-bottom:8px">Recent paper trades</div>
+<div class="scroll"><table>
+<thead><tr><th>Time (UTC)</th><th>Market</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Status</th><th>R</th></tr></thead>
+<tbody id="trades"><tr><td colspan="8" class="mut">Loading…</td></tr></tbody>
+</table></div>
+</div>
+
+<p class="note">Demo advisor for learning. Not financial advice. Signals update hourly after each candle closes.</p>
+</div>
+
+<script>
+var engaged = false;
+try { engaged = localStorage.getItem('atlas_go') === '1'; } catch(e) {}
+var goBtn = document.getElementById('go');
+var goState = document.getElementById('gostate');
+function paintGo(){
+  goBtn.classList.toggle('on', engaged);
+  goBtn.textContent = engaged ? 'ENGAGED ●' : 'ENGAGE';
+  goState.textContent = engaged ? 'Paper auto-trade: ON (paper only, no broker connected)' : 'Paper auto-trade: OFF';
+}
+goBtn.onclick = function(){
+  if (!engaged && !confirm('Engage paper auto-trading? No real money, no broker connected yet.')) return;
+  engaged = !engaged;
+  try { localStorage.setItem('atlas_go', engaged ? '1' : '0'); } catch(e) {}
+  paintGo();
+};
+paintGo();
+
+function fmt(x){ return x==null ? '–' : (Math.abs(x)>=100 ? x.toFixed(2) : x.toFixed(5).replace(/0+$/,'').replace(/\.$/,'')); }
+fetch('data.json?t=' + Date.now()).then(function(r){ return r.json(); }).then(function(d){
+  document.getElementById('price').textContent = fmt(d.price);
+  document.getElementById('asof').textContent = d.asof;
+  document.getElementById('stale').textContent = d.stale ? '⚠ data may be stale (market closed?)' : '';
+  var sigBox = document.getElementById('signals');
+  if (d.signals && d.signals.length){
+    sigBox.innerHTML = d.signals.map(function(s){
+      return '<div class="sig ' + (s.side==='BUY'?'buy':'sell') + '">' + s.side + ' ' + s.symbol + '</div>'
+        + '<div class="mut">Entry ' + fmt(s.entry) + ' · Stop ' + fmt(s.stop) + ' · Target ' + fmt(s.target) + '</div>';
+    }).join('<hr style="border-color:#30363d">');
+  } else {
+    sigBox.innerHTML = '<div class="sig wait">WAIT — no breakout this hour</div>';
+  }
+  var s = d.score;
+  document.getElementById('s-closed').textContent = s.closed;
+  document.getElementById('s-winrate').textContent = s.win_rate==null?'–':s.win_rate+'%';
+  document.getElementById('s-totalr').textContent = (s.total_r>0?'+':'') + s.total_r + 'R';
+  document.getElementById('s-exp').textContent = s.expectancy_r==null?'–':(s.expectancy_r>0?'+':'') + s.expectancy_r + 'R';
+  document.getElementById('s-wl').textContent = s.wins + ' / ' + s.losses;
+  document.getElementById('trades').innerHTML = d.paper.map(function(t){
+    return '<tr><td>' + t.time + '</td><td>' + t.symbol + '</td><td class="' + (t.side==='BUY'?'buy':'sell') + '">' + t.side + '</td>'
+      + '<td>' + fmt(t.entry) + '</td><td>' + fmt(t.stop) + '</td><td>' + fmt(t.target) + '</td>'
+      + '<td><span class="tag">' + t.status + '</span></td><td>' + (t.r==null?'–':(t.r>0?'+':'')+t.r) + '</td></tr>';
+  }).join('') || '<tr><td colspan="8" class="mut">No trades yet</td></tr>';
+  var c = document.getElementById('chart'), ctx = c.getContext('2d');
+  var v = d.chart, lo = Math.min.apply(null, v), hi = Math.max.apply(null, v), pad = (hi-lo)*0.1 || 1;
+  ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 2; ctx.beginPath();
+  v.forEach(function(p,i){
+    var x = i/(v.length-1)*c.width;
+    var y = c.height - ((p-lo+pad)/(hi-lo+2*pad))*c.height;
+    if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+  });
+  ctx.stroke();
+}).catch(function(e){
+  document.getElementById('signals').innerHTML = '<div class="sig sell">Load error: ' + e.message + '</div>';
+});
+</script>
+</body>
+</html>
