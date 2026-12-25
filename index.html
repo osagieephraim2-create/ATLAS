@@ -19,8 +19,10 @@ h1 .a{color:var(--purp);display:inline-block;animation:spinSlow 9s linear infini
 @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes spinSlow{from{transform:rotate(0)}to{transform:rotate(360deg)}}
 @keyframes pulseGlow{0%,100%{box-shadow:0 0 0 0 rgba(163,113,247,.55)}50%{box-shadow:0 0 28px 7px rgba(163,113,247,.6)}}
-@keyframes lightning{0%,100%{opacity:.75;text-shadow:none}8%{opacity:1;text-shadow:0 0 14px rgba(248,81,73,.95),0 0 34px rgba(248,81,73,.6)}14%{opacity:.8;text-shadow:none}20%{opacity:1;text-shadow:0 0 18px rgba(248,81,73,1),0 0 44px rgba(248,81,73,.7)}30%,70%{opacity:.9;text-shadow:0 0 8px rgba(248,81,73,.45)}}
+@keyframes lightningRun{0%{background-position:200% 50%}100%{background-position:-200% 50%}}
+@keyframes lightningFlicker{0%,100%{filter:drop-shadow(0 0 2px rgba(248,81,73,.35))}7%{filter:drop-shadow(0 0 12px rgba(248,81,73,.95))}12%{filter:drop-shadow(0 0 3px rgba(248,81,73,.4))}18%{filter:drop-shadow(0 0 16px rgba(255,120,90,1))}26%,72%{filter:drop-shadow(0 0 6px rgba(248,81,73,.55))}}
 @keyframes blinkDot{0%,100%{opacity:1}50%{opacity:.1}}
+@keyframes toastIn{from{opacity:0;transform:translateY(-16px) scale(.96)}to{opacity:1;transform:none}}
 .big{font-size:34px;font-weight:700}
 .mut{color:var(--mut);font-size:14px}
 .row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -31,7 +33,10 @@ h1 .a{color:var(--purp);display:inline-block;animation:spinSlow 9s linear infini
 .stat span{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
 .sig{font-size:22px;font-weight:700;padding:6px 0}
 .buy{color:var(--good)} .sell{color:var(--bad)}
-.wait{color:#f85149;animation:lightning 2.8s ease-in-out infinite}
+.wait{font-size:40px;font-weight:900;letter-spacing:6px;line-height:1.15;
+background:linear-gradient(105deg,#7a1410 0%,#f85149 32%,#ffd7a8 47%,#ffffff 50%,#ffd7a8 53%,#f85149 68%,#7a1410 100%);
+background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;
+animation:lightningRun 2.2s linear infinite,lightningFlicker 2.8s ease-in-out infinite}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
 th{color:var(--mut);font-weight:600}
@@ -49,9 +54,13 @@ canvas{width:100%;display:block}
 .purp{color:var(--purp);font-weight:700}
 .bar{height:8px;background:#21262d;border-radius:6px;overflow:hidden;margin-top:8px}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,#8957e5,#bc8cff);width:0;transition:width 1s ease}
+#toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,#8957e5,#bc8cff);color:#160b2e;font-weight:800;letter-spacing:1px;padding:14px 22px;border-radius:14px;box-shadow:0 10px 34px rgba(163,113,247,.55);display:none;z-index:99;text-align:center}
+#toast.show{display:block;animation:toastIn .35s ease both}
+#toast small{display:block;font-weight:600;letter-spacing:0}
 </style>
 </head>
 <body>
+<div id="toast">◈ ATLAS ENGAGED<small>Paper auto-trade ON · Stage 2 forward test</small></div>
 <div class="wrap">
 <h1><span class="a">◈</span> ATLAS</h1>
 <p class="sub">168h trend breakout · 4R target · 8 markets · paper trading, no real money</p>
@@ -70,7 +79,7 @@ canvas{width:100%;display:block}
 
 <div class="card">
 <div class="mut">Fresh signals this hour</div>
-<div id="signals"><div class="sig wait">Loading…</div></div>
+<div id="signals"><div class="sig wait">WAIT</div><div class="mut">Loading…</div></div>
 </div>
 
 <div class="card">
@@ -118,16 +127,41 @@ var engaged = false;
 try { engaged = localStorage.getItem('atlas_go') === '1'; } catch(e) {}
 var goBtn = document.getElementById('go');
 var goState = document.getElementById('gostate');
+var toast = document.getElementById('toast');
 function paintGo(){
   goBtn.classList.toggle('on', engaged);
   goBtn.innerHTML = engaged ? 'ENGAGED <span class="live-dot">●</span>' : 'ENGAGE';
   goState.textContent = engaged ? 'Paper auto-trade: ON (paper only, no broker connected)' : 'Paper auto-trade: OFF';
+}
+function notifyEngaged(){
+  toast.innerHTML = '◈ ATLAS ENGAGED<small>Paper auto-trade ON · Stage 2 forward test</small>';
+  toast.classList.add('show');
+  setTimeout(function(){ toast.classList.remove('show'); }, 3400);
+  if (navigator.vibrate) navigator.vibrate([60,40,120]);
+  try {
+    if ('Notification' in window) {
+      if (Notification.permission === 'granted') {
+        new Notification('◈ ATLAS ENGAGED', { body: 'Paper auto-trade ON. Stage 2 forward test running.' });
+      } else if (Notification.permission !== 'denied') {
+        Notification.requestPermission().then(function(p){
+          if (p === 'granted') new Notification('◈ ATLAS ENGAGED', { body: 'Paper auto-trade ON. Stage 2 forward test running.' });
+        });
+      }
+    }
+  } catch(e) {}
+}
+function notifyDisengaged(){
+  toast.innerHTML = '◈ ATLAS STANDING DOWN<small>Paper auto-trade OFF</small>';
+  toast.classList.add('show');
+  setTimeout(function(){ toast.classList.remove('show'); }, 2600);
+  if (navigator.vibrate) navigator.vibrate(60);
 }
 goBtn.onclick = function(){
   if (!engaged && !confirm('Engage paper auto-trading? No real money, no broker connected yet.')) return;
   engaged = !engaged;
   try { localStorage.setItem('atlas_go', engaged ? '1' : '0'); } catch(e) {}
   paintGo();
+  if (engaged) notifyEngaged(); else notifyDisengaged();
 };
 paintGo();
 
@@ -144,7 +178,8 @@ fetch('data.json?t=' + Date.now()).then(function(r){ return r.json(); }).then(fu
         + '<div class="mut">Entry ' + fmt(s.entry) + ' · Stop ' + fmt(s.stop) + ' · Target ' + fmt(s.target) + '</div>';
     }).join('<hr style="border-color:#30363d">');
   } else {
-    sigBox.innerHTML = '<div class="sig wait">⚡ WAIT ⚡ — no breakout this hour</div>';
+    sigBox.innerHTML = '<div class="sig wait">WAIT</div>'
+      + '<div class="mut">No breakout this hour. ATLAS is watching all 8 markets for a 168h high or low break.</div>';
   }
   var L = d.live;
   document.getElementById('live-since').textContent = '(since ' + d.live_start.slice(0,10) + ')';
