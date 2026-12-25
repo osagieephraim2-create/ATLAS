@@ -6,6 +6,20 @@ if not topic:
     print("No NTFY_TOPIC secret, skipping alert")
     raise SystemExit
 
+def send(title, msg, priority="high", tags="bell"):
+    req = urllib.request.Request(
+        f"https://ntfy.sh/{topic}",
+        data=msg.encode(),
+        headers={"Title": title, "Priority": priority, "Tags": tags},
+    )
+    with urllib.request.urlopen(req, timeout=15) as r:
+        print(f"Alert sent, ntfy replied {r.status}")
+
+# Manual run from Actions tab = test buzz, bypass signal checks
+if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+    send("ATLAS test", "Notifications are working")
+    raise SystemExit
+
 path = "site/data.json" if os.path.exists("site/data.json") else "data.json"
 with open(path) as f:
     d = json.load(f)
@@ -33,14 +47,8 @@ msg = (
     f"Paper trade only, unconfirmed pattern"
 )
 
-req = urllib.request.Request(
-    f"https://ntfy.sh/{topic}",
-    data=msg.encode(),
-    headers={
-        "Title": f"ATLAS {d['signal']} EUR/USD",
-        "Priority": "high",
-        "Tags": "chart_with_upwards_trend" if d["signal"] == "BUY" else "chart_with_downwards_trend",
-    },
+send(
+    f"ATLAS {d['signal']} EUR/USD",
+    msg,
+    tags="chart_with_upwards_trend" if d["signal"] == "BUY" else "chart_with_downwards_trend",
 )
-urllib.request.urlopen(req, timeout=15)
-print("Alert sent")
