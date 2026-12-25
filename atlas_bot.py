@@ -5,7 +5,7 @@ UTC = dt.timezone.utc
 COST_PIPS = 2.0
 LOOKBACK = 168
 RR = 4.0
-LIVE_START = '2025-12-24 00:00'  # forward test begins; earlier trades are backtest
+LIVE_START = '2025-12-24 00:00'
 ALL_SYMBOLS = {'EUR/USD': 0.0001, 'GBP/USD': 0.0001, 'USD/JPY': 0.01, 'XAU/USD': 0.1,
                'AUD/USD': 0.0001, 'USD/CHF': 0.0001, 'USD/CAD': 0.0001, 'NZD/USD': 0.0001}
 LIVE = 'EUR/USD'
@@ -108,8 +108,10 @@ if __name__ == '__main__':
     data = build(all_data, dt.datetime.now(UTC))
     os.makedirs('site', exist_ok=True)
     json.dump(data, open('site/data.json', 'w'))
-    with open('index.html') as a, open('site/index.html', 'w') as b:
-        b.write(a.read())
+    for name in ('index.html', 'sw.js'):
+        if os.path.exists(name):
+            with open(name) as a, open('site/' + name, 'w') as b:
+                b.write(a.read())
     print(data['asof'], 'signals:', data['signals'])
     print('all:', {k: v for k, v in data['score'].items() if k != 'equity'})
     print('live:', {k: v for k, v in data['live'].items() if k != 'equity'})
