@@ -50,7 +50,7 @@ def hs_signals(rows):
                     found[t] = dict(side=side, head=pb, shoulder=pe, neck=neck)
     return found
 
-def breakout_signals(rows, lookback=48):
+def breakout_signals(rows, lookback=168):
     v = [c for _, c in rows]; found = {}
     for t in range(lookback + 1, len(v)):
         hi = max(v[t-lookback:t]); lo = min(v[t-lookback:t])
@@ -60,12 +60,9 @@ def breakout_signals(rows, lookback=48):
             found[t] = dict(side=-1, head=v[t] - 1, shoulder=v[t], neck=v[t])
     return found
 
-STRATEGIES = {
-    'head_shoulders': hs_signals,
-    'breakout_48': lambda rows: breakout_signals(rows, 48),
-    'breakout_96': lambda rows: breakout_signals(rows, 96),
-    'breakout_168': lambda rows: breakout_signals(rows, 168),
-}
+STRATEGIES = {'head_shoulders': hs_signals}
+for _lb in (96, 120, 144, 168, 192, 240):
+    STRATEGIES[f'breakout_{_lb}'] = (lambda lb: lambda rows: breakout_signals(rows, lb))(_lb)
 
 def exits(name, sig, entry, vol):
     side = sig['side']
@@ -75,15 +72,10 @@ def exits(name, sig, entry, vol):
         rr = float(name.split('_')[1])
         risk = vol / 2
         return entry - side*risk, entry + side*risk*rr
-    if name.startswith('trail_'):
-        risk = vol / 2
-        return entry - side*risk, entry + side*risk*999
     raise ValueError(name)
 
 def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001, cost=COST_PIPS):
     v = [c for _, c in rows]; step = steps(rows); trades = []; busy = -1
-    trailing = exit_name.startswith('trail_')
-    trail_mult = float(exit_name.split('_')[1]) if trailing else 0
     for t, sig in sorted(STRATEGIES[strategy](rows).items()):
         if t <= busy: continue
         vol = step.get(rows[t][0].date())
@@ -91,22 +83,13 @@ def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001, cost
         side = sig['side']; entry = v[t]
         stop, target = exits(exit_name, sig, entry, vol)
         risk = abs(entry - stop)
-        if risk == 0 or side*(entry-stop) <= 0: continue
+        if risk == 0 or side*(target-entry) <= 0 or side*(entry-stop) <= 0: continue
         status = 'OPEN'; exit_price = None; busy = len(v); held = None
-        best = entry
         for j in range(t+1, len(v)):
-            if trailing:
-                if side*(v[j]-best) > 0: best = v[j]
-                trail_stop = best - side*trail_mult*risk
-                if side*(v[j]-trail_stop) <= 0:
-                    exit_price, busy, held = v[j], j, j-t
-                    status = 'TARGET' if side*(exit_price-entry) > 0 else 'STOP'
-                    break
-            else:
-                if side*(v[j]-target) >= 0:
-                    status, exit_price, busy, held = 'TARGET', target, j, j-t; break
-                if side*(v[j]-stop) <= 0:
-                    status, exit_price, busy, held = 'STOP', stop, j, j-t; break
+            if side*(v[j]-target) >= 0:
+                status, exit_price, busy, held = 'TARGET', target, j, j-t; break
+            if side*(v[j]-stop) <= 0:
+                status, exit_price, busy, held = 'STOP', stop, j, j-t; break
         gross_r = (exit_price-entry)*side/risk if exit_price else None
         cost_r = cost*pip/risk
         trades.append(dict(
@@ -135,20 +118,32 @@ def report(label, trades):
     h = [round(sum(t['r'] for t in part), 2) for part in (closed[:mid], closed[mid:])]
     held = [t['held_hours'] for t in closed if t['held_hours']]
     avg_h = round(sum(held)/len(held)) if held else 0
+    # max drawdown in R
+    peak = 0; run = 0; dd = 0
+    for t in closed:
+        run += t['r']; peak = max(peak, run); dd = min(dd, run - peak)
     print(f"{label}: {sc['closed']} trades {sc['wins']}/{sc['losses']} "
           f"win {sc['win_rate']}%  total {sc['total_r']}R  exp {sc['expectancy_r']}R  "
-          f"halves {h[0]}R / {h[1]}R  avgHold {avg_h}h")
+          f"halves {h[0]}R / {h[1]}R  maxDD {round(dd,1)}R  avgHold {avg_h}h")
+
+def pooled(all_data, strat, exit_name, cost):
+    out = []
+    for symbol, rows in all_data.items():
+        out += paper(rows, strat, exit_name, ALL_SYMBOLS[symbol], cost)
+    return out
 
 def lab(all_data):
-    print('BREAKOUT: fixed target vs trailing stop, all 8 pooled, cost 2pip')
-    for strat in ('breakout_48', 'breakout_96', 'breakout_168'):
-        for exit_name in ('breakout_3.0', 'breakout_4.0', 'breakout_5.0',
-                          'trail_1.0', 'trail_1.5', 'trail_2.0'):
-            pooled = []
-            for symbol, rows in all_data.items():
-                pooled += paper(rows, strat, exit_name, ALL_SYMBOLS[symbol], 2.0)
-            report(f"{strat} {exit_name}", pooled)
-        print()
+    print('STRESS 1: neighbour lookbacks, target 4R, cost 2pip, all 8 pooled')
+    for lb in (96, 120, 144, 168, 192, 240):
+        report(f"breakout_{lb}", pooled(all_data, f'breakout_{lb}', 'breakout_4.0', 2.0))
+    print()
+    print('STRESS 2: champion breakout_168 4R, cost sweep')
+    for cost in (1.0, 2.0, 3.0, 5.0):
+        report(f"cost {cost}pip", pooled(all_data, 'breakout_168', 'breakout_4.0', cost))
+    print()
+    print('STRESS 3: champion per market, cost 2pip')
+    for symbol, rows in all_data.items():
+        report(symbol, paper(rows, 'breakout_168', 'breakout_4.0', ALL_SYMBOLS[symbol], 2.0))
 
 def build(rows, now):
     t, price = rows[-1]
