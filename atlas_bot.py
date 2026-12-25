@@ -5,6 +5,7 @@ UTC = dt.timezone.utc
 COST_PIPS = 2.0
 LOOKBACK = 168
 RR = 4.0
+LIVE_START = '2025-12-24 00:00'  # forward test begins; earlier trades are backtest
 ALL_SYMBOLS = {'EUR/USD': 0.0001, 'GBP/USD': 0.0001, 'USD/JPY': 0.01, 'XAU/USD': 0.1,
                'AUD/USD': 0.0001, 'USD/CHF': 0.0001, 'USD/CAD': 0.0001, 'NZD/USD': 0.0001}
 LIVE = 'EUR/USD'
@@ -70,9 +71,14 @@ def scoreboard(trades):
     closed = [t for t in trades if t['status'] in ('TARGET', 'STOP')]
     wins = sum(1 for t in closed if t['status'] == 'TARGET')
     total_r = round(sum(t['r'] for t in closed), 2)
+    equity = []; run = 0.0; peak = 0.0; max_dd = 0.0
+    for t in closed:
+        run += t['r']; equity.append(round(run, 2))
+        peak = max(peak, run); max_dd = max(max_dd, peak - run)
     return dict(closed=len(closed), wins=wins, losses=len(closed)-wins,
+        open=sum(1 for t in trades if t['status'] == 'OPEN'),
         win_rate=round(100*wins/len(closed), 1) if closed else None,
-        total_r=total_r,
+        total_r=total_r, max_dd_r=round(max_dd, 2), equity=equity,
         expectancy_r=round(total_r/len(closed), 3) if closed else None)
 
 def build(all_data, now):
@@ -80,6 +86,7 @@ def build(all_data, now):
     for symbol, rows in all_data.items():
         all_trades += paper(symbol, rows)
     all_trades.sort(key=lambda t: t['time'])
+    live_trades = [t for t in all_trades if t['time'] >= LIVE_START]
     t, price = all_data[LIVE][-1]
     closed = t + dt.timedelta(hours=1)
     asof = closed.strftime('%Y-%m-%d %H:%M')
@@ -90,11 +97,11 @@ def build(all_data, now):
             if tr['time'] == asof and tr['status'] == 'OPEN':
                 signals.append(dict(symbol=tr['symbol'], side=tr['side'],
                                     entry=tr['entry'], stop=tr['stop'], target=tr['target']))
-    return dict(price=price, asof=asof, stale=stale,
+    return dict(price=price, asof=asof, stale=stale, live_start=LIVE_START,
                 chart=[c for _, c in all_data[LIVE][-72:]],
                 candles=[CANDLES[LIVE][t] for t, _ in all_data[LIVE][-72:]],
                 signals=signals, paper=all_trades[-20:][::-1],
-                score=scoreboard(all_trades))
+                score=scoreboard(all_trades), live=scoreboard(live_trades))
 
 if __name__ == '__main__':
     all_data = {symbol: fetch(symbol) for symbol in ALL_SYMBOLS}
@@ -103,4 +110,6 @@ if __name__ == '__main__':
     json.dump(data, open('site/data.json', 'w'))
     with open('index.html') as a, open('site/index.html', 'w') as b:
         b.write(a.read())
-    print(data['asof'], 'signals:', data['signals'], data['score'])
+    print(data['asof'], 'signals:', data['signals'])
+    print('all:', {k: v for k, v in data['score'].items() if k != 'equity'})
+    print('live:', {k: v for k, v in data['live'].items() if k != 'equity'})
