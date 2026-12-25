@@ -2,14 +2,11 @@
 import json, os, datetime as dt, urllib.request
 
 UTC = dt.timezone.utc
-TARGET = 0.3          # live target as a share of the stop
-COST_PIPS = 1.0       # assumed spread cost per trade in backtests
-
-# symbol -> pip size (price units per pip)
+TARGET = 0.3
+COST_PIPS = 1.0
 SYMBOLS = {'EUR/USD': 0.0001, 'GBP/USD': 0.0001, 'USD/JPY': 0.01, 'XAU/USD': 0.1}
 LIVE = 'EUR/USD'
 
-# ---------- data ----------
 def fetch(symbol=LIVE):
     url = ('https://api.twelvedata.com/time_series?symbol=' + symbol + '&interval=1h'
            '&outputsize=5000&timezone=UTC&apikey=' + os.environ['TWELVE_KEY'])
@@ -32,9 +29,7 @@ def steps(rows):
         out[days[i]] = 2 * sum(moves) / 20
     return out
 
-# ---------- STRATEGY 1: head and shoulders ----------
 def hs_signals(rows):
-    """Returns {bar_index: dict(side, head, shoulder, neck)}"""
     v = [c for _, c in rows]; step = steps(rows); K = 3
     H, L, found = [], [], {}
     for t in range(2*K, len(v)):
@@ -53,28 +48,19 @@ def hs_signals(rows):
                     found[t] = dict(side=side, head=pb, shoulder=pe, neck=neck)
     return found
 
-# future strategies register here: name -> signal function
-STRATEGIES = {
-    'head_shoulders': hs_signals,
-}
+STRATEGIES = {'head_shoulders': hs_signals}
 
-# ---------- exits: how a trade ends ----------
 def exits(name, sig, entry, vol):
-    """Returns (stop, target) for an exit variant."""
     side = sig['side']
-    if name == 'current':            # live: wide vol stop, 0.3 target
+    if name == 'current':
         return entry - side*vol, entry + side*vol*TARGET
-    if name in ('textbook_half', 'textbook_full'):
-        stop = sig['shoulder']       # invalidation: beyond right shoulder
+    if name.startswith('textbook_'):
+        share = float(name.split('_')[1])
         height = abs(sig['head'] - sig['neck'])
-        share = 0.5 if name == 'textbook_half' else 1.0
-        return stop, entry + side*height*share
+        return sig['shoulder'], entry + side*height*share
     raise ValueError(name)
 
-EXIT_VARIANTS = ('current', 'textbook_half', 'textbook_full')
-
-# ---------- backtest engine (shared by all strategies) ----------
-def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001):
+def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001, cost=COST_PIPS):
     v = [c for _, c in rows]; step = steps(rows); trades = []; busy = -1
     for t, sig in sorted(STRATEGIES[strategy](rows).items()):
         if t <= busy: continue
@@ -91,12 +77,12 @@ def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001):
             if side*(v[j]-stop) <= 0:
                 status, exit_price, busy, held = 'STOP', stop, j, j-t; break
         gross_r = (exit_price-entry)*side/risk if exit_price else None
-        cost_r = COST_PIPS*pip/risk
+        cost_r = cost*pip/risk
         trades.append(dict(
             time=(rows[t][0] + dt.timedelta(hours=1)).strftime('%Y-%m-%d %H:%M'),
             side='BUY' if side > 0 else 'SELL', entry=entry, stop=stop, target=target,
             status=status, held_hours=held,
-            pips=round((exit_price-entry)*side/pip - COST_PIPS, 1) if exit_price else None,
+            pips=round((exit_price-entry)*side/pip - cost, 1) if exit_price else None,
             r=round(gross_r - cost_r, 3) if exit_price else None))
     return trades
 
@@ -104,15 +90,12 @@ def scoreboard(trades):
     closed = [t for t in trades if t['status'] in ('TARGET', 'STOP')]
     wins = sum(1 for t in closed if t['status'] == 'TARGET')
     total_r = round(sum(t['r'] for t in closed), 2)
-    return dict(
-        trades=len(trades), closed=len(closed), open=len(trades)-len(closed),
+    return dict(trades=len(trades), closed=len(closed), open=len(trades)-len(closed),
         wins=wins, losses=len(closed)-wins,
         win_rate=round(100*wins/len(closed), 1) if closed else None,
         breakeven_rate=round(100/(1+TARGET), 1),
-        total_pips=round(sum(t['pips'] for t in closed), 1),
-        total_r=total_r,
-        expectancy_r=round(total_r/len(closed), 3) if closed else None,
-    )
+        total_pips=round(sum(t['pips'] for t in closed), 1), total_r=total_r,
+        expectancy_r=round(total_r/len(closed), 3) if closed else None)
 
 def report(label, trades):
     sc = scoreboard(trades)
@@ -126,18 +109,15 @@ def report(label, trades):
           f"halves {h[0]}R / {h[1]}R  avgHold {avg_h}h")
 
 def lab(all_rows):
-    print(f'STRATEGY LAB  (cost {COST_PIPS} pip/trade included)')
-    for strat in STRATEGIES:
-        for ex in EXIT_VARIANTS:
+    print('ROBUSTNESS SWEEP: pooled, all 4 markets')
+    for share in ('0.75', '1.0', '1.25'):
+        for cost in (1.0, 2.0, 3.0):
             pooled = []
             for symbol, rows in all_rows.items():
-                tr = paper(rows, strat, ex, SYMBOLS[symbol])
-                report(f"{strat} / {ex} / {symbol}", tr)
-                pooled += tr
-            report(f"{strat} / {ex} / ALL POOLED", pooled)
-            print()
+                pooled += paper(rows, 'head_shoulders', 'textbook_' + share, SYMBOLS[symbol], cost)
+            report(f"target {share}x height, cost {cost}pip", pooled)
+        print()
 
-# ---------- live dashboard ----------
 def build(rows, now):
     t, price = rows[-1]
     closed = t + dt.timedelta(hours=1)
