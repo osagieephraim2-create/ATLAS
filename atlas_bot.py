@@ -8,6 +8,7 @@ RR = 4.0
 ALL_SYMBOLS = {'EUR/USD': 0.0001, 'GBP/USD': 0.0001, 'USD/JPY': 0.01, 'XAU/USD': 0.1,
                'AUD/USD': 0.0001, 'USD/CHF': 0.0001, 'USD/CAD': 0.0001, 'NZD/USD': 0.0001}
 LIVE = 'EUR/USD'
+CANDLES = {}
 
 def fetch(symbol):
     url = ('https://api.twelvedata.com/time_series?symbol=' + symbol + '&interval=1h'
@@ -18,6 +19,8 @@ def fetch(symbol):
         raise SystemExit('Data service said: ' + str(j.get('message', j))[:300])
     rows = [(dt.datetime.strptime(x['datetime'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=UTC),
              float(x['close'])) for x in j['values']]
+    CANDLES[symbol] = {dt.datetime.strptime(x['datetime'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=UTC):
+        [float(x['open']), float(x['high']), float(x['low']), float(x['close'])] for x in j['values']}
     now = dt.datetime.now(UTC)
     return sorted(x for x in rows if x[0] + dt.timedelta(hours=1) <= now and x[0].weekday() != 5)
 
@@ -89,6 +92,7 @@ def build(all_data, now):
                                     entry=tr['entry'], stop=tr['stop'], target=tr['target']))
     return dict(price=price, asof=asof, stale=stale,
                 chart=[c for _, c in all_data[LIVE][-72:]],
+                candles=[CANDLES[LIVE][t] for t, _ in all_data[LIVE][-72:]],
                 signals=signals, paper=all_trades[-20:][::-1],
                 score=scoreboard(all_trades))
 
