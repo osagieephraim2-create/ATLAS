@@ -1,15 +1,15 @@
-"""ATLAS strategy lab: hourly forex, test strategies, write data.json. No installs needed."""
+"""ATLAS: 168h breakout, 4R target, 8 markets, paper trading. Writes site/data.json."""
 import json, os, datetime as dt, urllib.request
 
 UTC = dt.timezone.utc
-TARGET = 0.3
-COST_PIPS = 1.0
-SYMBOLS = {'EUR/USD': 0.0001, 'GBP/USD': 0.0001, 'USD/JPY': 0.01, 'XAU/USD': 0.1}
-UNTOUCHED = {'AUD/USD': 0.0001, 'USD/CHF': 0.0001, 'USD/CAD': 0.0001, 'NZD/USD': 0.0001}
-ALL_SYMBOLS = {**SYMBOLS, **UNTOUCHED}
+COST_PIPS = 2.0
+LOOKBACK = 168
+RR = 4.0
+ALL_SYMBOLS = {'EUR/USD': 0.0001, 'GBP/USD': 0.0001, 'USD/JPY': 0.01, 'XAU/USD': 0.1,
+               'AUD/USD': 0.0001, 'USD/CHF': 0.0001, 'USD/CAD': 0.0001, 'NZD/USD': 0.0001}
 LIVE = 'EUR/USD'
 
-def fetch(symbol=LIVE):
+def fetch(symbol):
     url = ('https://api.twelvedata.com/time_series?symbol=' + symbol + '&interval=1h'
            '&outputsize=5000&timezone=UTC&apikey=' + os.environ['TWELVE_KEY'])
     with urllib.request.urlopen(url, timeout=60) as r:
@@ -31,140 +31,72 @@ def steps(rows):
         out[days[i]] = 2 * sum(moves) / 20
     return out
 
-def hs_signals(rows):
-    v = [c for _, c in rows]; step = steps(rows); K = 3
-    H, L, found = [], [], {}
-    for t in range(2*K, len(v)):
-        i = t - K; w = v[i-K:t+1]
-        if v[i] == max(w): H.append((i, v[i]))
-        if v[i] == min(w): L.append((i, v[i]))
-        del H[:-3]; del L[:-3]
-        tol = step.get(rows[t][0].date(), 0) / 8
-        for pts, side, other in ((H, -1, L), (L, 1, H)):
-            if len(pts) < 3: continue
-            (a, pa), (b, pb), (e, pe) = pts
-            mid = [p for j, p in other if a < j < e]
-            if len(mid) >= 2 and side*(pa-pb) > 0 and side*(pe-pb) > 0 and abs(pa-pe) <= tol*2 and e > t-30:
-                neck = sum(mid) / len(mid)
-                if side*(v[t]-neck) > 0 and side*(v[t-1]-neck) <= 0:
-                    found[t] = dict(side=side, head=pb, shoulder=pe, neck=neck)
-    return found
-
-def breakout_signals(rows, lookback=168):
+def breakout_signals(rows, lookback=LOOKBACK):
     v = [c for _, c in rows]; found = {}
     for t in range(lookback + 1, len(v)):
         hi = max(v[t-lookback:t]); lo = min(v[t-lookback:t])
         if v[t] > hi and v[t-1] <= hi:
-            found[t] = dict(side=1, head=v[t] + 1, shoulder=v[t], neck=v[t])
+            found[t] = 1
         elif v[t] < lo and v[t-1] >= lo:
-            found[t] = dict(side=-1, head=v[t] - 1, shoulder=v[t], neck=v[t])
+            found[t] = -1
     return found
 
-STRATEGIES = {'head_shoulders': hs_signals}
-for _lb in (96, 120, 144, 168, 192, 240):
-    STRATEGIES[f'breakout_{_lb}'] = (lambda lb: lambda rows: breakout_signals(rows, lb))(_lb)
-
-def exits(name, sig, entry, vol):
-    side = sig['side']
-    if name == 'current':
-        return entry - side*vol, entry + side*vol*TARGET
-    if name.startswith('breakout_'):
-        rr = float(name.split('_')[1])
-        risk = vol / 2
-        return entry - side*risk, entry + side*risk*rr
-    raise ValueError(name)
-
-def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001, cost=COST_PIPS):
+def paper(symbol, rows):
     v = [c for _, c in rows]; step = steps(rows); trades = []; busy = -1
-    for t, sig in sorted(STRATEGIES[strategy](rows).items()):
+    pip = ALL_SYMBOLS[symbol]
+    for t, side in sorted(breakout_signals(rows).items()):
         if t <= busy: continue
         vol = step.get(rows[t][0].date())
         if not vol: continue
-        side = sig['side']; entry = v[t]
-        stop, target = exits(exit_name, sig, entry, vol)
-        risk = abs(entry - stop)
-        if risk == 0 or side*(target-entry) <= 0 or side*(entry-stop) <= 0: continue
+        entry = v[t]; risk = vol / 2
+        stop = entry - side*risk; target = entry + side*risk*RR
         status = 'OPEN'; exit_price = None; busy = len(v); held = None
         for j in range(t+1, len(v)):
             if side*(v[j]-target) >= 0:
                 status, exit_price, busy, held = 'TARGET', target, j, j-t; break
             if side*(v[j]-stop) <= 0:
                 status, exit_price, busy, held = 'STOP', stop, j, j-t; break
-        gross_r = (exit_price-entry)*side/risk if exit_price else None
-        cost_r = cost*pip/risk
-        trades.append(dict(
+        r = round((exit_price-entry)*side/risk - COST_PIPS*pip/risk, 3) if exit_price else None
+        trades.append(dict(symbol=symbol,
             time=(rows[t][0] + dt.timedelta(hours=1)).strftime('%Y-%m-%d %H:%M'),
             side='BUY' if side > 0 else 'SELL', entry=entry, stop=stop, target=target,
-            status=status, held_hours=held,
-            pips=round((exit_price-entry)*side/pip - cost, 1) if exit_price else None,
-            r=round(gross_r - cost_r, 3) if exit_price else None))
+            status=status, held_hours=held, r=r))
     return trades
 
 def scoreboard(trades):
     closed = [t for t in trades if t['status'] in ('TARGET', 'STOP')]
     wins = sum(1 for t in closed if t['status'] == 'TARGET')
     total_r = round(sum(t['r'] for t in closed), 2)
-    return dict(trades=len(trades), closed=len(closed), open=len(trades)-len(closed),
-        wins=wins, losses=len(closed)-wins,
+    return dict(closed=len(closed), wins=wins, losses=len(closed)-wins,
         win_rate=round(100*wins/len(closed), 1) if closed else None,
-        breakeven_rate=round(100/(1+TARGET), 1),
-        total_pips=round(sum(t['pips'] for t in closed), 1), total_r=total_r,
+        total_r=total_r,
         expectancy_r=round(total_r/len(closed), 3) if closed else None)
 
-def report(label, trades):
-    sc = scoreboard(trades)
-    closed = sorted((t for t in trades if t['status'] in ('TARGET', 'STOP')), key=lambda t: t['time'])
-    mid = len(closed)//2
-    h = [round(sum(t['r'] for t in part), 2) for part in (closed[:mid], closed[mid:])]
-    held = [t['held_hours'] for t in closed if t['held_hours']]
-    avg_h = round(sum(held)/len(held)) if held else 0
-    # max drawdown in R
-    peak = 0; run = 0; dd = 0
-    for t in closed:
-        run += t['r']; peak = max(peak, run); dd = min(dd, run - peak)
-    print(f"{label}: {sc['closed']} trades {sc['wins']}/{sc['losses']} "
-          f"win {sc['win_rate']}%  total {sc['total_r']}R  exp {sc['expectancy_r']}R  "
-          f"halves {h[0]}R / {h[1]}R  maxDD {round(dd,1)}R  avgHold {avg_h}h")
-
-def pooled(all_data, strat, exit_name, cost):
-    out = []
+def build(all_data, now):
+    all_trades = []
     for symbol, rows in all_data.items():
-        out += paper(rows, strat, exit_name, ALL_SYMBOLS[symbol], cost)
-    return out
-
-def lab(all_data):
-    print('STRESS 1: neighbour lookbacks, target 4R, cost 2pip, all 8 pooled')
-    for lb in (96, 120, 144, 168, 192, 240):
-        report(f"breakout_{lb}", pooled(all_data, f'breakout_{lb}', 'breakout_4.0', 2.0))
-    print()
-    print('STRESS 2: champion breakout_168 4R, cost sweep')
-    for cost in (1.0, 2.0, 3.0, 5.0):
-        report(f"cost {cost}pip", pooled(all_data, 'breakout_168', 'breakout_4.0', cost))
-    print()
-    print('STRESS 3: champion per market, cost 2pip')
-    for symbol, rows in all_data.items():
-        report(symbol, paper(rows, 'breakout_168', 'breakout_4.0', ALL_SYMBOLS[symbol], 2.0))
-
-def build(rows, now):
-    t, price = rows[-1]
+        all_trades += paper(symbol, rows)
+    all_trades.sort(key=lambda t: t['time'])
+    t, price = all_data[LIVE][-1]
     closed = t + dt.timedelta(hours=1)
-    sig = hs_signals(rows).get(len(rows)-1)
-    vol = steps(rows).get(t.date())
+    asof = closed.strftime('%Y-%m-%d %H:%M')
     stale = now - closed > dt.timedelta(hours=2)
-    trades = paper(rows)
-    out = dict(price=price, asof=closed.strftime('%Y-%m-%d %H:%M'), chart=[c for _, c in rows[-72:]],
-               signal='WAIT', stale=stale, paper=trades[-20:][::-1], score=scoreboard(trades))
-    if sig and vol and not stale:
-        stop, target = exits('current', sig, price, vol)
-        out.update(signal='BUY' if sig['side'] > 0 else 'SELL', entry=price, stop=stop, target=target)
-    return out
+    signals = []
+    if not stale:
+        for tr in all_trades:
+            if tr['time'] == asof and tr['status'] == 'OPEN':
+                signals.append(dict(symbol=tr['symbol'], side=tr['side'],
+                                    entry=tr['entry'], stop=tr['stop'], target=tr['target']))
+    return dict(price=price, asof=asof, stale=stale,
+                chart=[c for _, c in all_data[LIVE][-72:]],
+                signals=signals, paper=all_trades[-20:][::-1],
+                score=scoreboard(all_trades))
 
 if __name__ == '__main__':
     all_data = {symbol: fetch(symbol) for symbol in ALL_SYMBOLS}
-    lab(all_data)
-    data = build(all_data[LIVE], dt.datetime.now(UTC))
+    data = build(all_data, dt.datetime.now(UTC))
     os.makedirs('site', exist_ok=True)
     json.dump(data, open('site/data.json', 'w'))
     with open('index.html') as a, open('site/index.html', 'w') as b:
         b.write(a.read())
-    print(data['asof'], data['price'], data['signal'], data['score'])
+    print(data['asof'], 'signals:', data['signals'], data['score'])
