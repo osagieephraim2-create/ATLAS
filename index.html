@@ -67,7 +67,7 @@ canvas{width:100%;display:block}
 
 <div class="card">
 <button id="go">ENGAGE</button>
-<div id="gostate" class="mut">Paper auto-trade: OFF</div>
+<div id="gostate" class="mut"></div>
 </div>
 
 <div class="card">
@@ -97,11 +97,11 @@ canvas{width:100%;display:block}
 </div>
 
 <div class="card">
-<div class="mut">All history (backtest + live)</div>
+<div class="mut">Backtest (recent past, before the live start)</div>
 <div class="grid">
 <div class="stat"><b id="s-closed">–</b><span>Closed trades</span></div>
 <div class="stat"><b id="s-winrate">–</b><span>Win rate</span></div>
-<div class="stat"><b>20%</b><span>Breakeven needed</span></div>
+<div class="stat"><b>about 21%</b><span>Breakeven needed</span></div>
 <div class="stat"><b id="s-totalr">–</b><span>Total R</span></div>
 <div class="stat"><b id="s-exp">–</b><span>Expectancy / trade</span></div>
 <div class="stat"><b id="s-dd">–</b><span>Max drawdown</span></div>
@@ -112,7 +112,7 @@ canvas{width:100%;display:block}
 </div>
 
 <div class="card">
-<div class="mut" style="margin-bottom:8px">Recent paper trades</div>
+<div class="mut" style="margin-bottom:8px">Live paper trades (saved)</div>
 <div class="scroll"><table>
 <thead><tr><th>Time (UTC)</th><th>Market</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Status</th><th>R</th></tr></thead>
 <tbody id="trades"><tr><td colspan="8" class="mut">Loading…</td></tr></tbody>
@@ -150,24 +150,24 @@ var toast = document.getElementById('toast');
 function paintGo(){
   goBtn.classList.toggle('on', engaged);
   goBtn.innerHTML = engaged ? 'ENGAGED <span class="live-dot">●</span>' : 'ENGAGE';
-  goState.textContent = engaged ? 'Paper auto-trade: ON (paper only, no broker connected)' : 'Paper auto-trade: OFF';
+  goState.textContent = engaged ? 'Screen switch only. The bot records paper trades either way.' : 'Screen switch only. The bot records paper trades either way.';
 }
 function notifyEngaged(){
-  toast.innerHTML = '◈ ATLAS ENGAGED<small>Paper auto-trade ON · Stage 2 forward test</small>';
+  toast.innerHTML = '◈ ATLAS ENGAGED<small>Paper only · no broker connected</small>';
   toast.classList.add('show');
   setTimeout(function(){ toast.classList.remove('show'); }, 3400);
   if (navigator.vibrate) navigator.vibrate([60,40,120]);
-  phoneNotify('◈ ATLAS ENGAGED', 'Paper auto-trade ON. Stage 2 forward test running.');
+  phoneNotify('◈ ATLAS ENGAGED', 'Paper only. No broker connected.');
 }
 function notifyDisengaged(){
-  toast.innerHTML = '◈ ATLAS STANDING DOWN<small>Paper auto-trade OFF</small>';
+  toast.innerHTML = '◈ ATLAS STANDING DOWN<small>The bot keeps recording paper trades</small>';
   toast.classList.add('show');
   setTimeout(function(){ toast.classList.remove('show'); }, 2600);
   if (navigator.vibrate) navigator.vibrate(60);
-  phoneNotify('◈ ATLAS STANDING DOWN', 'Paper auto-trade OFF.');
+  phoneNotify('◈ ATLAS STANDING DOWN', 'The bot keeps recording paper trades.');
 }
 goBtn.onclick = function(){
-  if (!engaged && !confirm('Engage paper auto-trading? No real money, no broker connected yet.')) return;
+  if (!engaged && !confirm('Turn on ENGAGE? It is a screen switch only. No real money is involved.')) return;
   engaged = !engaged;
   try { localStorage.setItem('atlas_go', engaged ? '1' : '0'); } catch(e) {}
   paintGo();
@@ -180,7 +180,12 @@ function signed(x){ return x==null ? '–' : (x>0?'+':'') + x; }
 fetch('data.json?t=' + Date.now()).then(function(r){ return r.json(); }).then(function(d){
   document.getElementById('price').textContent = fmt(d.price);
   document.getElementById('asof').textContent = d.asof;
-  document.getElementById('stale').textContent = d.stale ? '⚠ data may be stale (market closed?)' : '';
+  var old = Date.now() - Date.parse(d.asof.replace(' ','T') + 'Z') > 2*3600*1000;
+  if (old) d.signals = [];
+  var warn = [];
+  if (old) warn.push('⚠ OLD DATA (market closed, or the bot stopped)');
+  if (d.missing && d.missing.length) warn.push('⚠ No data: ' + d.missing.join(', '));
+  document.getElementById('stale').textContent = warn.join(' ');
   var sigBox = document.getElementById('signals');
   if (d.signals && d.signals.length){
     sigBox.innerHTML = d.signals.map(function(s){
@@ -189,7 +194,7 @@ fetch('data.json?t=' + Date.now()).then(function(r){ return r.json(); }).then(fu
     }).join('<hr style="border-color:#30363d">');
   } else {
     sigBox.innerHTML = '<div class="sig wait">WAIT</div>'
-      + '<div class="mut">No breakout this hour. ATLAS is watching all 8 markets for a 168h high or low break.</div>';
+      + '<div class="mut">' + (old ? 'No signals while the data is old.' : 'No new paper trade. ATLAS looks for a 168h high or low break.') + '</div>';
   }
   var L = d.live;
   document.getElementById('live-since').textContent = '(since ' + d.live_start.slice(0,10) + ')';
