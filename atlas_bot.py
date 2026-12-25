@@ -1,11 +1,17 @@
-"""ATLAS: fetch hourly EUR/USD, look for head and shoulders, write data.json. No installs needed."""
+"""ATLAS strategy lab: hourly forex, test strategies, write data.json. No installs needed."""
 import json, os, datetime as dt, urllib.request
 
 UTC = dt.timezone.utc
-TARGET = 0.3          # target as a share of the stop
+TARGET = 0.3          # live target as a share of the stop
+COST_PIPS = 1.0       # assumed spread cost per trade in backtests
 
-def fetch():
-    url = ('https://api.twelvedata.com/time_series?symbol=EUR/USD&interval=1h'
+# symbol -> pip size (price units per pip)
+SYMBOLS = {'EUR/USD': 0.0001, 'GBP/USD': 0.0001, 'USD/JPY': 0.01, 'XAU/USD': 0.1}
+LIVE = 'EUR/USD'
+
+# ---------- data ----------
+def fetch(symbol=LIVE):
+    url = ('https://api.twelvedata.com/time_series?symbol=' + symbol + '&interval=1h'
            '&outputsize=5000&timezone=UTC&apikey=' + os.environ['TWELVE_KEY'])
     with urllib.request.urlopen(url, timeout=60) as r:
         j = json.load(r)
@@ -26,7 +32,9 @@ def steps(rows):
         out[days[i]] = 2 * sum(moves) / 20
     return out
 
-def signals(rows):
+# ---------- STRATEGY 1: head and shoulders ----------
+def hs_signals(rows):
+    """Returns {bar_index: dict(side, head, shoulder, neck)}"""
     v = [c for _, c in rows]; step = steps(rows); K = 3
     H, L, found = [], [], {}
     for t in range(2*K, len(v)):
@@ -42,91 +50,112 @@ def signals(rows):
             if len(mid) >= 2 and side*(pa-pb) > 0 and side*(pe-pb) > 0 and abs(pa-pe) <= tol*2 and e > t-30:
                 neck = sum(mid) / len(mid)
                 if side*(v[t]-neck) > 0 and side*(v[t-1]-neck) <= 0:
-                    found[t] = side
+                    found[t] = dict(side=side, head=pb, shoulder=pe, neck=neck)
     return found
 
-def paper(rows, target_share=TARGET):
-    """Paper trades from past signals, one at a time, judged on hourly closes only."""
+# future strategies register here: name -> signal function
+STRATEGIES = {
+    'head_shoulders': hs_signals,
+}
+
+# ---------- exits: how a trade ends ----------
+def exits(name, sig, entry, vol):
+    """Returns (stop, target) for an exit variant."""
+    side = sig['side']
+    if name == 'current':            # live: wide vol stop, 0.3 target
+        return entry - side*vol, entry + side*vol*TARGET
+    if name in ('textbook_half', 'textbook_full'):
+        stop = sig['shoulder']       # invalidation: beyond right shoulder
+        height = abs(sig['head'] - sig['neck'])
+        share = 0.5 if name == 'textbook_half' else 1.0
+        return stop, entry + side*height*share
+    raise ValueError(name)
+
+EXIT_VARIANTS = ('current', 'textbook_half', 'textbook_full')
+
+# ---------- backtest engine (shared by all strategies) ----------
+def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001):
     v = [c for _, c in rows]; step = steps(rows); trades = []; busy = -1
-    for t, side in sorted(signals(rows).items()):
+    for t, sig in sorted(STRATEGIES[strategy](rows).items()):
         if t <= busy: continue
-        d = step.get(rows[t][0].date())
-        if not d: continue
-        entry = v[t]; stop = entry - side*d; target = entry + side*d*target_share
+        vol = step.get(rows[t][0].date())
+        if not vol: continue
+        side = sig['side']; entry = v[t]
+        stop, target = exits(exit_name, sig, entry, vol)
+        risk = abs(entry - stop)
+        if risk == 0 or side*(target-entry) <= 0 or side*(entry-stop) <= 0: continue
         status = 'OPEN'; exit_price = None; busy = len(v); held = None
         for j in range(t+1, len(v)):
             if side*(v[j]-target) >= 0:
                 status, exit_price, busy, held = 'TARGET', target, j, j-t; break
             if side*(v[j]-stop) <= 0:
                 status, exit_price, busy, held = 'STOP', stop, j, j-t; break
+        gross_r = (exit_price-entry)*side/risk if exit_price else None
+        cost_r = COST_PIPS*pip/risk
         trades.append(dict(
             time=(rows[t][0] + dt.timedelta(hours=1)).strftime('%Y-%m-%d %H:%M'),
             side='BUY' if side > 0 else 'SELL', entry=entry, stop=stop, target=target,
             status=status, held_hours=held,
-            pips=round((exit_price-entry)*side*10000, 1) if exit_price else None,
-            r=round(target_share if status == 'TARGET' else -1.0, 2) if exit_price else None))
+            pips=round((exit_price-entry)*side/pip - COST_PIPS, 1) if exit_price else None,
+            r=round(gross_r - cost_r, 3) if exit_price else None))
     return trades
 
-def scoreboard(trades, target_share=TARGET):
+def scoreboard(trades):
     closed = [t for t in trades if t['status'] in ('TARGET', 'STOP')]
     wins = sum(1 for t in closed if t['status'] == 'TARGET')
-    losses = len(closed) - wins
     total_r = round(sum(t['r'] for t in closed), 2)
     return dict(
-        trades=len(trades),
-        closed=len(closed),
-        open=len(trades) - len(closed),
-        wins=wins,
-        losses=losses,
-        win_rate=round(100 * wins / len(closed), 1) if closed else None,
-        breakeven_rate=round(100 / (1 + target_share), 1),
+        trades=len(trades), closed=len(closed), open=len(trades)-len(closed),
+        wins=wins, losses=len(closed)-wins,
+        win_rate=round(100*wins/len(closed), 1) if closed else None,
+        breakeven_rate=round(100/(1+TARGET), 1),
         total_pips=round(sum(t['pips'] for t in closed), 1),
         total_r=total_r,
-        expectancy_r=round(total_r / len(closed), 3) if closed else None,
+        expectancy_r=round(total_r/len(closed), 3) if closed else None,
     )
 
-def sweep(rows):
-    print('TARGET SWEEP  (same signals, same stops)')
-    print('target  trades  W/L     win%   breakeven%  totalR  expectancyR  pips    avgHoldH  maxHoldH')
-    for ts in (0.3, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0):
-        tr = paper(rows, ts)
-        sc = scoreboard(tr, ts)
-        held = [t['held_hours'] for t in tr if t['held_hours']]
-        avg_h = round(sum(held)/len(held)) if held else 0
-        max_h = max(held) if held else 0
-        print(f"{ts:<7} {sc['closed']:<7} {sc['wins']}/{sc['losses']:<5} "
-              f"{sc['win_rate']:<6} {sc['breakeven_rate']:<11} "
-              f"{sc['total_r']:<7} {sc['expectancy_r']:<12} {sc['total_pips']:<7} {avg_h:<9} {max_h}")
-    print()
-    print('SPLIT-HALF TEST  (first half of trades vs second half)')
-    print('target  half1: trades W/L totalR   half2: trades W/L totalR')
-    for ts in (0.3, 1.0, 2.0, 3.0, 4.0):
-        closed = [t for t in paper(rows, ts) if t['status'] in ('TARGET', 'STOP')]
-        mid = len(closed)//2
-        halves = []
-        for part in (closed[:mid], closed[mid:]):
-            w = sum(1 for t in part if t['status'] == 'TARGET')
-            halves.append(f"{len(part)} trades {w}/{len(part)-w} {round(sum(t['r'] for t in part),2)}R")
-        print(f"{ts:<7} {halves[0]:<28} {halves[1]}")
+def report(label, trades):
+    sc = scoreboard(trades)
+    closed = sorted((t for t in trades if t['status'] in ('TARGET', 'STOP')), key=lambda t: t['time'])
+    mid = len(closed)//2
+    h = [round(sum(t['r'] for t in part), 2) for part in (closed[:mid], closed[mid:])]
+    held = [t['held_hours'] for t in closed if t['held_hours']]
+    avg_h = round(sum(held)/len(held)) if held else 0
+    print(f"{label}: {sc['closed']} trades {sc['wins']}/{sc['losses']} "
+          f"win {sc['win_rate']}%  total {sc['total_r']}R  exp {sc['expectancy_r']}R  "
+          f"halves {h[0]}R / {h[1]}R  avgHold {avg_h}h")
 
+def lab(all_rows):
+    print(f'STRATEGY LAB  (cost {COST_PIPS} pip/trade included)')
+    for strat in STRATEGIES:
+        for ex in EXIT_VARIANTS:
+            pooled = []
+            for symbol, rows in all_rows.items():
+                tr = paper(rows, strat, ex, SYMBOLS[symbol])
+                report(f"{strat} / {ex} / {symbol}", tr)
+                pooled += tr
+            report(f"{strat} / {ex} / ALL POOLED", pooled)
+            print()
+
+# ---------- live dashboard ----------
 def build(rows, now):
     t, price = rows[-1]
     closed = t + dt.timedelta(hours=1)
-    side = signals(rows).get(len(rows)-1, 0)
-    stop = steps(rows).get(t.date())
+    sig = hs_signals(rows).get(len(rows)-1)
+    vol = steps(rows).get(t.date())
     stale = now - closed > dt.timedelta(hours=2)
     trades = paper(rows)
     out = dict(price=price, asof=closed.strftime('%Y-%m-%d %H:%M'), chart=[c for _, c in rows[-72:]],
                signal='WAIT', stale=stale, paper=trades[-20:][::-1], score=scoreboard(trades))
-    if side and stop and not stale:
-        out.update(signal='BUY' if side > 0 else 'SELL', entry=price,
-                   stop=price - side*stop, target=price + side*stop*TARGET)
+    if sig and vol and not stale:
+        stop, target = exits('current', sig, price, vol)
+        out.update(signal='BUY' if sig['side'] > 0 else 'SELL', entry=price, stop=stop, target=target)
     return out
 
 if __name__ == '__main__':
-    rows = fetch()
-    sweep(rows)
-    data = build(rows, dt.datetime.now(UTC))
+    all_rows = {symbol: fetch(symbol) for symbol in SYMBOLS}
+    lab(all_rows)
+    data = build(all_rows[LIVE], dt.datetime.now(UTC))
     os.makedirs('site', exist_ok=True)
     json.dump(data, open('site/data.json', 'w'))
     with open('index.html') as a, open('site/index.html', 'w') as b:
