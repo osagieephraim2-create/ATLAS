@@ -61,7 +61,7 @@ def exits(name, sig, entry, vol):
         return sig['shoulder'], entry + side*height*share
     raise ValueError(name)
 
-def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001, cost=COST_PIPS):
+def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001, cost=COST_PIPS, min_ratio=0.0):
     v = [c for _, c in rows]; step = steps(rows); trades = []; busy = -1
     for t, sig in sorted(STRATEGIES[strategy](rows).items()):
         if t <= busy: continue
@@ -70,8 +70,9 @@ def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001, cost
         side = sig['side']; entry = v[t]
         stop, target = exits(exit_name, sig, entry, vol)
         risk = abs(entry - stop)
+        height = abs(sig['head'] - sig['neck'])
         bad = risk == 0 or side*(target-entry) <= 0 or side*(entry-stop) <= 0
-        if bad: continue
+        if bad or risk < min_ratio * height: continue
         status = 'OPEN'; exit_price = None; busy = len(v); held = None
         for j in range(t+1, len(v)):
             if side*(v[j]-target) >= 0:
@@ -111,19 +112,18 @@ def report(label, trades):
           f"halves {h[0]}R / {h[1]}R  avgHold {avg_h}h")
 
 def lab(all_rows, untouched):
-    print('UNTOUCHED MARKETS TEST: textbook 1.0x, cost 2pip')
-    pooled = []
-    for symbol, rows in untouched.items():
-        tr = paper(rows, 'head_shoulders', 'textbook_1.0', UNTOUCHED[symbol], 2.0)
-        report(symbol, tr)
-        pooled += tr
-    report('UNTOUCHED POOLED', pooled)
-    print()
-    print('ORIGINAL 4 (for comparison): textbook 1.0x, cost 2pip')
-    pooled = []
-    for symbol, rows in all_rows.items():
-        pooled += paper(rows, 'head_shoulders', 'textbook_1.0', SYMBOLS[symbol], 2.0)
-    report('ORIGINAL POOLED', pooled)
+    print('SALVAGE TEST: textbook 1.0x, cost 2pip, min stop distance filter')
+    print('filter = stop must be at least this share of pattern height')
+    for ratio in (0.0, 0.2, 0.3, 0.5):
+        orig, unt = [], []
+        for symbol, rows in all_rows.items():
+            orig += paper(rows, 'head_shoulders', 'textbook_1.0', SYMBOLS[symbol], 2.0, ratio)
+        for symbol, rows in untouched.items():
+            unt += paper(rows, 'head_shoulders', 'textbook_1.0', UNTOUCHED[symbol], 2.0, ratio)
+        report(f"filter {ratio} ORIGINAL", orig)
+        report(f"filter {ratio} UNTOUCHED", unt)
+        report(f"filter {ratio} ALL 8", orig + unt)
+        print()
 
 def build(rows, now):
     t, price = rows[-1]
