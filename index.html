@@ -7,41 +7,46 @@
 <style>
 *{box-sizing:border-box}
 body{font-family:system-ui,Arial,sans-serif;background:#000;color:#f2f2f2;margin:0;padding:20px;overflow-x:hidden}
-body:before{content:"";position:fixed;inset:-50%;background:radial-gradient(circle at 30% 20%,rgba(120,120,255,.16),transparent 35%),radial-gradient(circle at 80% 90%,rgba(0,255,170,.10),transparent 35%);animation:drift 14s ease-in-out infinite alternate;pointer-events:none}
-@keyframes drift{from{transform:translate(-2%,-2%) rotate(0deg)}to{transform:translate(2%,2%) rotate(4deg)}}
-.card{position:relative;background:rgba(10,10,12,.92);border:1px solid #2a2a30;border-radius:18px;padding:18px;margin:0 auto 16px;max-width:760px;box-shadow:0 0 35px rgba(0,0,0,.9);animation:rise .7s ease both}
+body:before{content:"";position:fixed;inset:-50%;background:radial-gradient(circle at 30% 20%,rgba(120,120,255,.14),transparent 35%),radial-gradient(circle at 80% 90%,rgba(0,255,170,.08),transparent 35%);animation:drift 14s ease-in-out infinite alternate;pointer-events:none}
+@keyframes drift{from{transform:translate(-2%,-2%)}to{transform:translate(2%,2%)}}
+.card{position:relative;background:rgba(10,10,12,.94);border:1px solid #2a2a30;border-radius:18px;padding:18px;margin:0 auto 16px;max-width:760px;animation:rise .7s ease both}
 .card:nth-child(2){animation-delay:.12s}.card:nth-child(3){animation-delay:.24s}
 @keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 h1{margin:0 0 4px;font-size:30px;letter-spacing:3px}
 .muted{color:#9a9aa3}.price{font-size:36px;font-weight:800}
 .signal{font-size:46px;font-weight:900;letter-spacing:2px;animation:pulse 2.2s ease-in-out infinite}
-@keyframes pulse{0%,100%{transform:scale(1);filter:drop-shadow(0 0 0 transparent)}50%{transform:scale(1.035);filter:drop-shadow(0 0 16px currentColor)}}
-.wait{color:#f5c542}.buy{color:#00e676}.sell{color:#ff3b30}
-canvas{width:100%;height:220px;background:#050505;border:1px solid #222;border-radius:12px}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.035);filter:drop-shadow(0 0 16px currentColor)}}
+.wait{color:#f5c542}.buy,.win{color:#00e676}.sell,.loss{color:#ff3b30}.open{color:#f5c542}
+.profitbox{background:#0d0d10;border:1px solid #2c2c33;border-radius:16px;padding:16px;margin-top:16px;text-align:center}
+.profit{font-size:42px;font-weight:900}
+canvas{width:100%;height:240px;background:#050505;border:1px solid #222;border-radius:12px}
 .summary{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
 .stat{background:#111;border:1px solid #2c2c33;border-radius:14px;padding:12px;text-align:center}
 .stat b{display:block;font-size:22px}.stat span{font-size:12px;color:#9a9aa3;text-transform:uppercase;letter-spacing:1px}
 .trade{border-top:1px solid #26262c;padding:12px 0;animation:rise .5s ease both}
-.win{color:#00e676}.loss{color:#ff3b30}.open{color:#f5c542}
 .small{font-size:14px;color:#c9c9d1;line-height:1.5}
-.moon{display:inline-block;animation:bob 3s ease-in-out infinite}
-@keyframes bob{0%,100%{transform:translateY(0) rotate(-5deg)}50%{transform:translateY(-6px) rotate(5deg)}}
 @media(max-width:560px){.summary{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
 <body>
 <div class="card">
-<h1>ATLAS <span class="moon">🌚</span></h1>
+<h1>ATLAS</h1>
 <div class="muted">EUR/USD hourly advisor · Demo only · Unconfirmed pattern</div>
 <p class="price" id="price">Loading…</p>
 <div class="muted" id="asof"></div>
 <p class="signal wait" id="signal">WAIT</p>
 <div class="small" id="details">Checking for a head and shoulders signal…</div>
+<div class="profitbox">
+<div class="muted">PAPER PROFIT MADE · $1 PER PIP</div>
+<div class="profit" id="profit">$0.00</div>
+<div class="small" id="profitdetail">Calculating…</div>
+</div>
 </div>
 
 <div class="card">
 <h2>Last 72 hours</h2>
-<canvas id="chart" width="900" height="300"></canvas>
+<canvas id="chart" width="900" height="320"></canvas>
+<div class="muted small">Animated candles from hourly closes</div>
 </div>
 
 <div class="card">
@@ -52,7 +57,7 @@ canvas{width:100%;height:220px;background:#050505;border:1px solid #222;border-r
 </div>
 
 <script>
-const fmt=n=>Number(n).toFixed(5);
+const fmt=n=>Number(n).toFixed(5), money=n=>(n<0?'-$':'+$')+Math.abs(n).toFixed(2);
 fetch('data.json?t='+Date.now()).then(r=>r.json()).then(d=>{
   document.getElementById('price').textContent=fmt(d.price);
   document.getElementById('asof').textContent='Hour ending '+d.asof+' UTC'+(d.stale?' · DATA STALE':'');
@@ -60,45 +65,75 @@ fetch('data.json?t='+Date.now()).then(r=>r.json()).then(d=>{
   s.textContent=d.signal;
   s.className='signal '+(d.signal==='BUY'?'buy':d.signal==='SELL'?'sell':'wait');
   document.getElementById('details').innerHTML=d.signal==='WAIT'
-    ? 'No head and shoulders break in the latest hour. ATLAS is abstaining.'
-    : 'Entry <b>'+fmt(d.entry)+'</b><br>Stop <b>'+fmt(d.stop)+'</b><br>Target <b>'+fmt(d.target)+'</b>';
-
-  const c=document.getElementById('chart'),x=c.getContext('2d'),v=d.chart;
-  const min=Math.min(...v),max=Math.max(...v),pad=(max-min)*0.1||0.001;
-  let start=null;
-  function draw(ts){
-    if(!start)start=ts;
-    const p=Math.min(1,(ts-start)/1400),n=Math.max(2,Math.floor(v.length*p));
-    x.clearRect(0,0,c.width,c.height);
-    x.strokeStyle='#fff';x.lineWidth=3;x.shadowColor='#8ab4ff';x.shadowBlur=12;x.beginPath();
-    v.slice(0,n).forEach((price,i)=>{
-      const px=i/(v.length-1)*c.width;
-      const py=c.height-((price-min+pad)/(max-min+2*pad))*c.height;
-      i?x.lineTo(px,py):x.moveTo(px,py);
-    });x.stroke();
-    if(p<1)requestAnimationFrame(draw);
-  }
-  requestAnimationFrame(draw);
+    ?'No head and shoulders break in the latest hour. ATLAS is abstaining.'
+    :'Entry <b>'+fmt(d.entry)+'</b><br>Stop <b>'+fmt(d.stop)+'</b><br>Target <b>'+fmt(d.target)+'</b>';
 
   const trades=d.paper||[],closed=trades.filter(t=>t.pips!==null);
   const wins=closed.filter(t=>t.status==='TARGET').length;
   const net=closed.reduce((a,t)=>a+t.pips,0);
+  const won=closed.filter(t=>t.pips>0).reduce((a,t)=>a+t.pips,0);
+  const lost=closed.filter(t=>t.pips<0).reduce((a,t)=>a+t.pips,0);
   const rate=closed.length?Math.round(wins/closed.length*100):0;
+
+  const profitEl=document.getElementById('profit');
+  profitEl.className='profit '+(net>=0?'win':'loss');
+  let start=null;
+  function count(ts){
+    if(!start)start=ts;
+    const p=Math.min(1,(ts-start)/1400),e=1-Math.pow(1-p,3);
+    profitEl.textContent=money(net*e);
+    if(p<1)requestAnimationFrame(count);
+  }
+  requestAnimationFrame(count);
+  document.getElementById('profitdetail').innerHTML=
+    '<span class="win">Won '+money(won)+'</span> · <span class="loss">Lost '+money(lost)+'</span><br>'+
+    closed.length+' closed paper trades · '+net.toFixed(1)+' net pips';
+
   document.getElementById('summary').innerHTML=
     '<div class="stat"><b>'+closed.length+'</b><span>Closed</span></div>'+
     '<div class="stat"><b>'+wins+'</b><span>Wins</span></div>'+
     '<div class="stat"><b>'+rate+'%</b><span>Win rate</span></div>'+
     '<div class="stat"><b class="'+(net>=0?'win':'loss')+'">'+(net>0?'+':'')+net.toFixed(1)+'</b><span>Net pips</span></div>';
 
+  const c=document.getElementById('chart'),x=c.getContext('2d'),v=d.chart;
+  const min=Math.min(...v),max=Math.max(...v),pad=(max-min)*0.12||0.001;
+  const Y=p=>c.height-((p-min+pad)/(max-min+2*pad))*c.height;
+  function candles(progress){
+    x.clearRect(0,0,c.width,c.height);
+    x.strokeStyle='#1c1c22';x.lineWidth=1;
+    for(let i=1;i<5;i++){x.beginPath();x.moveTo(0,c.height*i/5);x.lineTo(c.width,c.height*i/5);x.stroke();}
+    const slot=c.width/v.length,body=Math.max(3,slot*0.62),n=Math.floor(v.length*progress);
+    for(let i=1;i<n;i++){
+      const open=v[i-1],close=v[i],up=close>=open;
+      const high=Math.max(open,close)+Math.abs(close-open)*0.35;
+      const low=Math.min(open,close)-Math.abs(close-open)*0.35;
+      const cx=i*slot+slot/2;
+      x.strokeStyle=up?'#00e676':'#ff3b30';x.fillStyle=up?'#00e676':'#ff3b30';
+      x.shadowColor=x.fillStyle;x.shadowBlur=7;x.lineWidth=2;
+      x.beginPath();x.moveTo(cx,Y(high));x.lineTo(cx,Y(low));x.stroke();
+      const top=Y(Math.max(open,close)),h=Math.max(3,Math.abs(Y(open)-Y(close)));
+      x.fillRect(cx-body/2,top,body,h);
+    }
+    x.shadowBlur=0;
+  }
+  let t0=null;
+  function animate(ts){
+    if(!t0)t0=ts;
+    const elapsed=(ts-t0)%5200;
+    const p=elapsed<3600?elapsed/3600:1;
+    candles(p);
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+
   const box=document.getElementById('paper');
-  if(!trades.length){box.innerHTML='<p>No paper trades yet.</p>';return;}
-  box.innerHTML=trades.map((t,i)=>{
+  box.innerHTML=trades.length?trades.map((t,i)=>{
     const cls=t.status==='TARGET'?'win':t.status==='STOP'?'loss':'open';
-    const result=t.pips===null?'still open':(t.pips>0?'+':'')+t.pips+' pips';
+    const result=t.pips===null?'still open':(t.pips>0?'+':'')+t.pips+' pips · '+money(t.pips);
     return '<div class="trade" style="animation-delay:'+(i*0.05)+'s"><b>'+t.side+'</b> · '+t.time+' UTC<br>'+
       '<span class="small">Entry '+fmt(t.entry)+' · Stop '+fmt(t.stop)+' · Target '+fmt(t.target)+'</span><br>'+
       '<b class="'+cls+'">'+t.status+'</b> <span class="small">'+result+'</span></div>';
-  }).join('');
+  }).join(''):'<p>No paper trades yet.</p>';
 }).catch(e=>{
   document.getElementById('details').textContent='Could not load data.json yet. Run ATLAS in GitHub Actions, then refresh.';
 });
