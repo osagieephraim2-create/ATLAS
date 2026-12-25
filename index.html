@@ -3,159 +3,63 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ATLAS — EUR/USD Advisor (Demo)</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23000'/%3E%3Cpath d='M10 48 L22 30 L32 14 L42 30 L54 48' fill='none' stroke='%2300e676' stroke-width='5' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cline x1='18' y1='42' x2='46' y2='42' stroke='%23f5c542' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>ATLAS — Breakout Advisor (Paper)</title>
+<link rel="icon" href="data:image/svg+xml,[STRIPPED]">
 <style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--ink:#e6edf3;--mut:#8b949e;--acc:#58a6ff;--good:#3fb950;--bad:#f85149}
 *{box-sizing:border-box}
-body{font-family:system-ui,Arial,sans-serif;background:#000;color:#f2f2f2;margin:0;padding:20px;overflow-x:hidden}
-body:before{content:"";position:fixed;inset:-50%;background:radial-gradient(circle at 30% 20%,rgba(120,120,255,.14),transparent 35%),radial-gradient(circle at 80% 90%,rgba(0,255,170,.08),transparent 35%);animation:drift 14s ease-in-out infinite alternate;pointer-events:none}
-@keyframes drift{from{transform:translate(-2%,-2%)}to{transform:translate(2%,2%)}}
-.card{position:relative;background:rgba(10,10,12,.94);border:1px solid #2a2a30;border-radius:18px;padding:18px;margin:0 auto 16px;max-width:760px;animation:rise .7s ease both}
-.card:nth-child(2){animation-delay:.12s}.card:nth-child(3){animation-delay:.24s}
-@keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
-.brand{display:flex;align-items:center;gap:14px}
-.logo{width:58px;height:58px;flex:none;filter:drop-shadow(0 0 12px rgba(0,230,118,.45));animation:logopulse 3s ease-in-out infinite}
-@keyframes logopulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
-h1{margin:0;font-size:32px;letter-spacing:5px;background:linear-gradient(90deg,#fff,#00e676,#f5c542);-webkit-background-clip:text;background-clip:text;color:transparent}
-.muted{color:#9a9aa3}.price{font-size:36px;font-weight:800}
-.signal{font-size:46px;font-weight:900;letter-spacing:2px;animation:pulse 2.2s ease-in-out infinite}
-@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.035);filter:drop-shadow(0 0 16px currentColor)}}
-.wait{color:#f5c542}.buy,.win{color:#00e676}.sell,.loss{color:#ff3b30}.open{color:#f5c542}
-.profitbox{background:#0d0d10;border:1px solid #2c2c33;border-radius:16px;padding:16px;margin-top:16px;text-align:center}
-.profit{font-size:42px;font-weight:900}
-canvas{width:100%;height:240px;background:#050505;border:1px solid #222;border-radius:12px}
-.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
-.stat{background:#111;border:1px solid #2c2c33;border-radius:14px;padding:12px;text-align:center}
-.stat b{display:block;font-size:22px}.stat span{font-size:12px;color:#9a9aa3;text-transform:uppercase;letter-spacing:1px}
-.trade{border-top:1px solid #26262c;padding:12px 0;animation:rise .5s ease both}
-.small{font-size:14px;color:#c9c9d1;line-height:1.5}
-@media(max-width:560px){.summary{grid-template-columns:repeat(2,1fr)}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:26px;margin:8px 0 2px;letter-spacing:.5px}
+h1 .a{color:var(--acc)}
+.sub{color:var(--mut);margin:0 0 18px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
+.big{font-size:34px;font-weight:700}
+.mut{color:var(--mut);font-size:14px}
+.row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px}
+.stat{background:#0d1117;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font-size:20px}
+.stat span{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+.sig{font-size:22px;font-weight:700;padding:6px 0}
+.buy{color:var(--good)} .sell{color:var(--bad)} .wait{color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mut);font-weight:600}
+.scroll{overflow-x:auto}
+.tag{font-size:12px;padding:2px 8px;border-radius:20px;border:1px solid var(--line)}
+canvas{width:100%;height:140px;display:block}
+.note{font-size:13px;color:var(--mut)}
+#go{width:100%;padding:18px;font-size:22px;font-weight:800;letter-spacing:3px;border-radius:14px;cursor:pointer;background:#21262d;color:var(--mut);border:2px solid var(--line)}
+#go.on{background:var(--good);color:#04150a;border-color:var(--good)}
+#gostate{text-align:center;margin-top:8px}
 </style>
 </head>
 <body>
+<div class="wrap">
+<h1><span class="a">◈</span> ATLAS</h1>
+<p class="sub">168h trend breakout · 4R target · 8 markets · paper trading, no real money</p>
+
 <div class="card">
-<div class="brand">
-<svg class="logo" viewBox="0 0 64 64" aria-label="ATLAS logo">
-  <rect width="64" height="64" rx="14" fill="#050505" stroke="#2a2a30"/>
-  <path d="M10 48 L22 30 L32 14 L42 30 L54 48" fill="none" stroke="#00e676" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
-  <line x1="18" y1="42" x2="46" y2="42" stroke="#f5c542" stroke-width="4" stroke-linecap="round"/>
-  <circle cx="32" cy="14" r="3.5" fill="#fff"/>
-</svg>
-<div>
-<h1>ATLAS</h1>
-<div class="muted">EUR/USD hourly advisor · Demo only · Unconfirmed pattern</div>
-</div>
-</div>
-<p class="price" id="price">Loading…</p>
-<div class="muted" id="asof"></div>
-<p class="signal wait" id="signal">WAIT</p>
-<div class="small" id="details">Checking for a head and shoulders signal…</div>
-<div class="profitbox">
-<div class="muted">PAPER PROFIT MADE · $1 PER PIP</div>
-<div class="profit" id="profit">$0.00</div>
-<div class="small" id="profitdetail">Calculating…</div>
-</div>
+<button id="go">ENGAGE</button>
+<div id="gostate" class="mut">Paper auto-trade: OFF</div>
 </div>
 
 <div class="card">
-<h2>Last 72 hours</h2>
-<canvas id="chart" width="900" height="320"></canvas>
-<div class="muted small">Animated candles from hourly closes</div>
+<div class="row"><div><div class="mut">EUR/USD (reference)</div><div class="big" id="price">…</div></div>
+<div style="text-align:right"><div class="mut">Updated (UTC)</div><div id="asof">…</div><div id="stale" class="mut"></div></div></div>
+<canvas id="chart" width="700" height="140"></canvas>
+<div class="mut">Last 72 hourly closes</div>
 </div>
 
 <div class="card">
-<h2>Paper trades</h2>
-<div class="muted">Real ATLAS signals, simulated only. No broker, no real money. Judged on hourly closes.</div>
-<div class="summary" id="summary"></div>
-<div class="summary" id="summary2"></div>
-<div id="paper">Loading paper trades…</div>
+<div class="mut">Fresh signals this hour</div>
+<div id="signals"><div class="sig wait">Loading…</div></div>
 </div>
 
-<script>
-const fmt=n=>Number(n).toFixed(5), money=n=>(n<0?'-$':'+$')+Math.abs(n).toFixed(2);
-fetch('data.json?t='+Date.now()).then(r=>r.json()).then(d=>{
-  document.getElementById('price').textContent=fmt(d.price);
-  document.getElementById('asof').textContent='Hour ending '+d.asof+' UTC'+(d.stale?' · DATA STALE':'');
-  const s=document.getElementById('signal');
-  s.textContent=d.signal;
-  s.className='signal '+(d.signal==='BUY'?'buy':d.signal==='SELL'?'sell':'wait');
-  document.getElementById('details').innerHTML=d.signal==='WAIT'
-    ?'No head and shoulders break in the latest hour. ATLAS is abstaining.'
-    :'Entry <b>'+fmt(d.entry)+'</b><br>Stop <b>'+fmt(d.stop)+'</b><br>Target <b>'+fmt(d.target)+'</b>';
-
-  const trades=d.paper||[], sc=d.score||{};
-  const net=sc.total_pips||0, wins=sc.wins||0, losses=sc.losses||0;
-  const closed=sc.closed||0, rate=sc.win_rate||0;
-
-  const profitEl=document.getElementById('profit');
-  profitEl.className='profit '+(net>=0?'win':'loss');
-  let start=null;
-  function count(ts){
-    if(!start)start=ts;
-    const p=Math.min(1,(ts-start)/1400),e=1-Math.pow(1-p,3);
-    profitEl.textContent=money(net*e);
-    if(p<1)requestAnimationFrame(count);
-  }
-  requestAnimationFrame(count);
-  document.getElementById('profitdetail').innerHTML=
-    '<span class="win">'+wins+' wins</span> · <span class="loss">'+losses+' losses</span>'+
-    (sc.open?' · <span class="open">'+sc.open+' open</span>':'')+'<br>'+
-    closed+' closed paper trades · '+(net>0?'+':'')+net.toFixed(1)+' net pips';
-
-  document.getElementById('summary').innerHTML=
-    '<div class="stat"><b>'+closed+'</b><span>Closed</span></div>'+
-    '<div class="stat"><b>'+wins+' / '+losses+'</b><span>Wins / Losses</span></div>'+
-    '<div class="stat"><b class="'+(rate>=(sc.breakeven_rate||100)?'win':'loss')+'">'+rate+'%</b><span>Win rate</span></div>'+
-    '<div class="stat"><b class="'+(net>=0?'win':'loss')+'">'+(net>0?'+':'')+net.toFixed(1)+'</b><span>Net pips</span></div>';
-
-  document.getElementById('summary2').innerHTML=
-    '<div class="stat"><b>'+(sc.breakeven_rate||'—')+'%</b><span>Breakeven rate</span></div>'+
-    '<div class="stat"><b class="'+((sc.total_r||0)>=0?'win':'loss')+'">'+((sc.total_r||0)>0?'+':'')+(sc.total_r??'—')+'R</b><span>Total R</span></div>'+
-    '<div class="stat"><b class="'+((sc.expectancy_r||0)>=0?'win':'loss')+'">'+((sc.expectancy_r||0)>0?'+':'')+(sc.expectancy_r??'—')+'R</b><span>Expectancy / trade</span></div>'+
-    '<div class="stat"><b>'+(sc.trades||0)+'</b><span>All signals</span></div>';
-
-  const c=document.getElementById('chart'),x=c.getContext('2d'),v=d.chart;
-  const min=Math.min(...v),max=Math.max(...v),pad=(max-min)*0.12||0.001;
-  const Y=p=>c.height-((p-min+pad)/(max-min+2*pad))*c.height;
-  function candles(progress){
-    x.clearRect(0,0,c.width,c.height);
-    x.strokeStyle='#1c1c22';x.lineWidth=1;
-    for(let i=1;i<5;i++){x.beginPath();x.moveTo(0,c.height*i/5);x.lineTo(c.width,c.height*i/5);x.stroke();}
-    const slot=c.width/v.length,body=Math.max(3,slot*0.62),n=Math.floor(v.length*progress);
-    for(let i=1;i<n;i++){
-      const open=v[i-1],close=v[i],up=close>=open;
-      const high=Math.max(open,close)+Math.abs(close-open)*0.35;
-      const low=Math.min(open,close)-Math.abs(close-open)*0.35;
-      const cx=i*slot+slot/2;
-      x.strokeStyle=up?'#00e676':'#ff3b30';x.fillStyle=up?'#00e676':'#ff3b30';
-      x.shadowColor=x.fillStyle;x.shadowBlur=7;x.lineWidth=2;
-      x.beginPath();x.moveTo(cx,Y(high));x.lineTo(cx,Y(low));x.stroke();
-      const top=Y(Math.max(open,close)),h=Math.max(3,Math.abs(Y(open)-Y(close)));
-      x.fillRect(cx-body/2,top,body,h);
-    }
-    x.shadowBlur=0;
-  }
-  let t0=null;
-  function animate(ts){
-    if(!t0)t0=ts;
-    const elapsed=(ts-t0)%5200;
-    const p=elapsed<3600?elapsed/3600:1;
-    candles(p);
-    requestAnimationFrame(animate);
-  }
-  requestAnimationFrame(animate);
-
-  const box=document.getElementById('paper');
-  box.innerHTML=trades.length?trades.map((t,i)=>{
-    const cls=t.status==='TARGET'?'win':t.status==='STOP'?'loss':'open';
-    const result=t.pips===null?'still open':(t.pips>0?'+':'')+t.pips+' pips · '+money(t.pips)+(t.r!=null?' · '+(t.r>0?'+':'')+t.r+'R':'');
-    return '<div class="trade" style="animation-delay:'+(i*0.05)+'s"><b>'+t.side+'</b> · '+t.time+' UTC<br>'+
-      '<span class="small">Entry '+fmt(t.entry)+' · Stop '+fmt(t.stop)+' · Target '+fmt(t.target)+'</span><br>'+
-      '<b class="'+cls+'">'+t.status+'</b> <span class="small">'+result+'</span></div>';
-  }).join(''):'<p>No paper trades yet.</p>';
-}).catch(e=>{
-  document.getElementById('details').textContent='Could not load data.json yet. Run ATLAS in GitHub Actions, then refresh.';
-});
-</script>
-</body>
-</html>
+<div class="card">
+<div class="mut">Paper scoreboard (all 8 markets, backtest + live)</div>
+<div class="grid">
+<div class="stat"><b id="s-closed">–</b><span>Closed trades</span></div>
+<div class="stat"><b id="s-winrate">–</b><span>Win rate</span></div>
+<div class="stat
