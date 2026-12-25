@@ -15,17 +15,17 @@ def send(title, msg, priority="high", tags="bell"):
     with urllib.request.urlopen(req, timeout=15) as r:
         print(f"Alert sent, ntfy replied {r.status}")
 
-# Manual run from Actions tab = test buzz, bypass signal checks
 if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
-    send("ATLAS test", "Notifications are working")
+    send("ATLAS test", "Notifications are working. Breakout strategy live (paper).")
     raise SystemExit
 
 path = "site/data.json" if os.path.exists("site/data.json") else "data.json"
 with open(path) as f:
     d = json.load(f)
 
-if d.get("signal") not in ("BUY", "SELL"):
-    print("Signal is WAIT, no alert")
+signals = d.get("signals") or []
+if not signals:
+    print("No fresh signals, no alert")
     raise SystemExit
 
 try:
@@ -38,17 +38,18 @@ if signal_time and now - signal_time > timedelta(minutes=90):
     print("Signal is old, no alert")
     raise SystemExit
 
-msg = (
-    f"ATLAS {d['signal']} EUR/USD\n"
-    f"Entry {d['entry']:.5f}\n"
-    f"Stop {d['stop']:.5f}\n"
-    f"Target {d['target']:.5f}\n"
-    f"Hour ending {d['asof']} UTC\n"
-    f"Paper trade only, unconfirmed pattern"
-)
-
-send(
-    f"ATLAS {d['signal']} EUR/USD",
-    msg,
-    tags="chart_with_upwards_trend" if d["signal"] == "BUY" else "chart_with_downwards_trend",
-)
+for s in signals:
+    msg = (
+        f"ATLAS {s['side']} {s['symbol']}\n"
+        f"Entry {s['entry']}\n"
+        f"Stop {s['stop']}\n"
+        f"Target {s['target']}\n"
+        f"168h breakout, 4R target\n"
+        f"Hour ending {d['asof']} UTC\n"
+        f"Paper trade only"
+    )
+    send(
+        f"ATLAS {s['side']} {s['symbol']}",
+        msg,
+        tags="chart_with_upwards_trend" if s["side"] == "BUY" else "chart_with_downwards_trend",
+    )
