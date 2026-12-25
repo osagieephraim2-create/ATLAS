@@ -63,8 +63,27 @@ def paper(rows):
             time=(rows[t][0] + dt.timedelta(hours=1)).strftime('%Y-%m-%d %H:%M'),
             side='BUY' if side > 0 else 'SELL', entry=entry, stop=stop, target=target,
             status=status,
-            pips=round((exit_price-entry)*side*10000, 1) if exit_price else None))
-    return trades[-20:][::-1]
+            pips=round((exit_price-entry)*side*10000, 1) if exit_price else None,
+            r=round(TARGET if status == 'TARGET' else -1.0, 2) if exit_price else None))
+    return trades
+
+def scoreboard(trades):
+    closed = [t for t in trades if t['status'] in ('TARGET', 'STOP')]
+    wins = sum(1 for t in closed if t['status'] == 'TARGET')
+    losses = len(closed) - wins
+    total_r = round(sum(t['r'] for t in closed), 2)
+    return dict(
+        trades=len(trades),
+        closed=len(closed),
+        open=len(trades) - len(closed),
+        wins=wins,
+        losses=losses,
+        win_rate=round(100 * wins / len(closed), 1) if closed else None,
+        breakeven_rate=round(100 / (1 + TARGET), 1),
+        total_pips=round(sum(t['pips'] for t in closed), 1),
+        total_r=total_r,
+        expectancy_r=round(total_r / len(closed), 3) if closed else None,
+    )
 
 def build(rows, now):
     t, price = rows[-1]
@@ -72,8 +91,9 @@ def build(rows, now):
     side = signals(rows).get(len(rows)-1, 0)
     stop = steps(rows).get(t.date())
     stale = now - closed > dt.timedelta(hours=2)
+    trades = paper(rows)
     out = dict(price=price, asof=closed.strftime('%Y-%m-%d %H:%M'), chart=[c for _, c in rows[-72:]],
-               signal='WAIT', stale=stale, paper=paper(rows))
+               signal='WAIT', stale=stale, paper=trades[-20:][::-1], score=scoreboard(trades))
     if side and stop and not stale:
         out.update(signal='BUY' if side > 0 else 'SELL', entry=price,
                    stop=price - side*stop, target=price + side*stop*TARGET)
@@ -85,4 +105,4 @@ if __name__ == '__main__':
     json.dump(data, open('site/data.json', 'w'))
     with open('index.html') as a, open('site/index.html', 'w') as b:
         b.write(a.read())
-    print(data['asof'], data['price'], data['signal'], len(data['paper']), 'paper trades')
+    print(data['asof'], data['price'], data['signal'], data['score'])
