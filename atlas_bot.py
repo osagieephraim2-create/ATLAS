@@ -14,11 +14,9 @@ def fetch():
     rows = [(dt.datetime.strptime(x['datetime'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=UTC),
              float(x['close'])) for x in j['values']]
     now = dt.datetime.now(UTC)
-    # oldest first, finished hours only, no Saturdays
     return sorted(x for x in rows if x[0] + dt.timedelta(hours=1) <= now and x[0].weekday() != 5)
 
 def steps(rows):
-    """Stop distance for each day: 2 x average daily move over the 20 days before it."""
     daily = {}
     for t, c in rows:
         daily[t.date()] = c
@@ -29,7 +27,6 @@ def steps(rows):
     return out
 
 def signals(rows):
-    """Return {index: +1 or -1} using the same rules as the backtest."""
     v = [c for _, c in rows]; step = steps(rows); K = 3
     H, L, found = [], [], {}
     for t in range(2*K, len(v)):
@@ -48,6 +45,27 @@ def signals(rows):
                     found[t] = side
     return found
 
+def paper(rows):
+    """Paper trades from past signals, one at a time, judged on hourly closes only."""
+    v = [c for _, c in rows]; step = steps(rows); trades = []; busy = -1
+    for t, side in sorted(signals(rows).items()):
+        if t <= busy: continue
+        d = step.get(rows[t][0].date())
+        if not d: continue
+        entry = v[t]; stop = entry - side*d; target = entry + side*d*TARGET
+        status = 'OPEN'; exit_price = None; busy = len(v)
+        for j in range(t+1, len(v)):
+            if side*(v[j]-target) >= 0:
+                status, exit_price, busy = 'TARGET', target, j; break
+            if side*(v[j]-stop) <= 0:
+                status, exit_price, busy = 'STOP', stop, j; break
+        trades.append(dict(
+            time=(rows[t][0] + dt.timedelta(hours=1)).strftime('%Y-%m-%d %H:%M'),
+            side='BUY' if side > 0 else 'SELL', entry=entry, stop=stop, target=target,
+            status=status,
+            pips=round((exit_price-entry)*side*10000, 1) if exit_price else None))
+    return trades[-20:][::-1]
+
 def build(rows, now):
     t, price = rows[-1]
     closed = t + dt.timedelta(hours=1)
@@ -55,7 +73,7 @@ def build(rows, now):
     stop = steps(rows).get(t.date())
     stale = now - closed > dt.timedelta(hours=2)
     out = dict(price=price, asof=closed.strftime('%Y-%m-%d %H:%M'), chart=[c for _, c in rows[-72:]],
-               signal='WAIT', stale=stale)
+               signal='WAIT', stale=stale, paper=paper(rows))
     if side and stop and not stale:
         out.update(signal='BUY' if side > 0 else 'SELL', entry=price,
                    stop=price - side*stop, target=price + side*stop*TARGET)
@@ -67,4 +85,4 @@ if __name__ == '__main__':
     json.dump(data, open('site/data.json', 'w'))
     with open('index.html') as a, open('site/index.html', 'w') as b:
         b.write(a.read())
-    print(data['asof'], data['price'], data['signal'])
+    print(data['asof'], data['price'], data['signal'], len(data['paper']), 'paper trades')
