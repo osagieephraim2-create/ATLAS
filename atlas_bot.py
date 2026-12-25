@@ -51,7 +51,6 @@ def hs_signals(rows):
     return found
 
 def breakout_signals(rows, lookback=48):
-    """Buy break above highest close of prior N hours, sell break below lowest."""
     v = [c for _, c in rows]; found = {}
     for t in range(lookback + 1, len(v)):
         hi = max(v[t-lookback:t]); lo = min(v[t-lookback:t])
@@ -63,27 +62,28 @@ def breakout_signals(rows, lookback=48):
 
 STRATEGIES = {
     'head_shoulders': hs_signals,
-    'breakout_24': lambda rows: breakout_signals(rows, 24),
     'breakout_48': lambda rows: breakout_signals(rows, 48),
     'breakout_96': lambda rows: breakout_signals(rows, 96),
+    'breakout_168': lambda rows: breakout_signals(rows, 168),
 }
 
 def exits(name, sig, entry, vol):
     side = sig['side']
     if name == 'current':
         return entry - side*vol, entry + side*vol*TARGET
-    if name.startswith('textbook_'):
-        share = float(name.split('_')[1])
-        height = abs(sig['head'] - sig['neck'])
-        return sig['shoulder'], entry + side*height*share
     if name.startswith('breakout_'):
         rr = float(name.split('_')[1])
         risk = vol / 2
         return entry - side*risk, entry + side*risk*rr
+    if name.startswith('trail_'):
+        risk = vol / 2
+        return entry - side*risk, entry + side*risk*999
     raise ValueError(name)
 
-def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001, cost=COST_PIPS, min_ratio=0.0):
+def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001, cost=COST_PIPS):
     v = [c for _, c in rows]; step = steps(rows); trades = []; busy = -1
+    trailing = exit_name.startswith('trail_')
+    trail_mult = float(exit_name.split('_')[1]) if trailing else 0
     for t, sig in sorted(STRATEGIES[strategy](rows).items()):
         if t <= busy: continue
         vol = step.get(rows[t][0].date())
@@ -91,15 +91,22 @@ def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001, cost
         side = sig['side']; entry = v[t]
         stop, target = exits(exit_name, sig, entry, vol)
         risk = abs(entry - stop)
-        height = abs(sig['head'] - sig['neck'])
-        bad = risk == 0 or side*(target-entry) <= 0 or side*(entry-stop) <= 0
-        if bad or risk < min_ratio * height: continue
+        if risk == 0 or side*(entry-stop) <= 0: continue
         status = 'OPEN'; exit_price = None; busy = len(v); held = None
+        best = entry
         for j in range(t+1, len(v)):
-            if side*(v[j]-target) >= 0:
-                status, exit_price, busy, held = 'TARGET', target, j, j-t; break
-            if side*(v[j]-stop) <= 0:
-                status, exit_price, busy, held = 'STOP', stop, j, j-t; break
+            if trailing:
+                if side*(v[j]-best) > 0: best = v[j]
+                trail_stop = best - side*trail_mult*risk
+                if side*(v[j]-trail_stop) <= 0:
+                    exit_price, busy, held = v[j], j, j-t
+                    status = 'TARGET' if side*(exit_price-entry) > 0 else 'STOP'
+                    break
+            else:
+                if side*(v[j]-target) >= 0:
+                    status, exit_price, busy, held = 'TARGET', target, j, j-t; break
+                if side*(v[j]-stop) <= 0:
+                    status, exit_price, busy, held = 'STOP', stop, j, j-t; break
         gross_r = (exit_price-entry)*side/risk if exit_price else None
         cost_r = cost*pip/risk
         trades.append(dict(
@@ -133,17 +140,15 @@ def report(label, trades):
           f"halves {h[0]}R / {h[1]}R  avgHold {avg_h}h")
 
 def lab(all_data):
-    print('STRATEGY 2: TREND BREAKOUT, all 8 markets pooled, cost 2pip')
-    for strat in ('breakout_24', 'breakout_48', 'breakout_96'):
-        for rr in ('1.5', '2.0', '3.0'):
+    print('BREAKOUT: fixed target vs trailing stop, all 8 pooled, cost 2pip')
+    for strat in ('breakout_48', 'breakout_96', 'breakout_168'):
+        for exit_name in ('breakout_3.0', 'breakout_4.0', 'breakout_5.0',
+                          'trail_1.0', 'trail_1.5', 'trail_2.0'):
             pooled = []
             for symbol, rows in all_data.items():
-                pooled += paper(rows, strat, 'breakout_' + rr, ALL_SYMBOLS[symbol], 2.0)
-            report(f"{strat} target {rr}R", pooled)
+                pooled += paper(rows, strat, exit_name, ALL_SYMBOLS[symbol], 2.0)
+            report(f"{strat} {exit_name}", pooled)
         print()
-    print('breakout_48 target 2.0R per market:')
-    for symbol, rows in all_data.items():
-        report(symbol, paper(rows, 'breakout_48', 'breakout_2.0', ALL_SYMBOLS[symbol], 2.0))
 
 def build(rows, now):
     t, price = rows[-1]
