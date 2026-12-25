@@ -45,14 +45,14 @@ def signals(rows):
                     found[t] = side
     return found
 
-def paper(rows):
+def paper(rows, target_share=TARGET):
     """Paper trades from past signals, one at a time, judged on hourly closes only."""
     v = [c for _, c in rows]; step = steps(rows); trades = []; busy = -1
     for t, side in sorted(signals(rows).items()):
         if t <= busy: continue
         d = step.get(rows[t][0].date())
         if not d: continue
-        entry = v[t]; stop = entry - side*d; target = entry + side*d*TARGET
+        entry = v[t]; stop = entry - side*d; target = entry + side*d*target_share
         status = 'OPEN'; exit_price = None; busy = len(v)
         for j in range(t+1, len(v)):
             if side*(v[j]-target) >= 0:
@@ -64,10 +64,10 @@ def paper(rows):
             side='BUY' if side > 0 else 'SELL', entry=entry, stop=stop, target=target,
             status=status,
             pips=round((exit_price-entry)*side*10000, 1) if exit_price else None,
-            r=round(TARGET if status == 'TARGET' else -1.0, 2) if exit_price else None))
+            r=round(target_share if status == 'TARGET' else -1.0, 2) if exit_price else None))
     return trades
 
-def scoreboard(trades):
+def scoreboard(trades, target_share=TARGET):
     closed = [t for t in trades if t['status'] in ('TARGET', 'STOP')]
     wins = sum(1 for t in closed if t['status'] == 'TARGET')
     losses = len(closed) - wins
@@ -79,11 +79,20 @@ def scoreboard(trades):
         wins=wins,
         losses=losses,
         win_rate=round(100 * wins / len(closed), 1) if closed else None,
-        breakeven_rate=round(100 / (1 + TARGET), 1),
+        breakeven_rate=round(100 / (1 + target_share), 1),
         total_pips=round(sum(t['pips'] for t in closed), 1),
         total_r=total_r,
         expectancy_r=round(total_r / len(closed), 3) if closed else None,
     )
+
+def sweep(rows):
+    print('TARGET SWEEP  (same signals, same stops)')
+    print('target  trades  W/L     win%   breakeven%  totalR  expectancyR  pips')
+    for ts in (0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0):
+        sc = scoreboard(paper(rows, ts), ts)
+        print(f"{ts:<7} {sc['closed']:<7} {sc['wins']}/{sc['losses']:<5} "
+              f"{sc['win_rate']:<6} {sc['breakeven_rate']:<11} "
+              f"{sc['total_r']:<7} {sc['expectancy_r']:<12} {sc['total_pips']}")
 
 def build(rows, now):
     t, price = rows[-1]
@@ -100,7 +109,9 @@ def build(rows, now):
     return out
 
 if __name__ == '__main__':
-    data = build(fetch(), dt.datetime.now(UTC))
+    rows = fetch()
+    sweep(rows)
+    data = build(rows, dt.datetime.now(UTC))
     os.makedirs('site', exist_ok=True)
     json.dump(data, open('site/data.json', 'w'))
     with open('index.html') as a, open('site/index.html', 'w') as b:
