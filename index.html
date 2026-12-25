@@ -53,6 +53,7 @@ canvas{width:100%;height:240px;background:#050505;border:1px solid #222;border-r
 <h2>Paper trades</h2>
 <div class="muted">Real ATLAS signals, simulated only. No broker, no real money. Judged on hourly closes.</div>
 <div class="summary" id="summary"></div>
+<div class="summary" id="summary2"></div>
 <div id="paper">Loading paper trades…</div>
 </div>
 
@@ -68,12 +69,9 @@ fetch('data.json?t='+Date.now()).then(r=>r.json()).then(d=>{
     ?'No head and shoulders break in the latest hour. ATLAS is abstaining.'
     :'Entry <b>'+fmt(d.entry)+'</b><br>Stop <b>'+fmt(d.stop)+'</b><br>Target <b>'+fmt(d.target)+'</b>';
 
-  const trades=d.paper||[],closed=trades.filter(t=>t.pips!==null);
-  const wins=closed.filter(t=>t.status==='TARGET').length;
-  const net=closed.reduce((a,t)=>a+t.pips,0);
-  const won=closed.filter(t=>t.pips>0).reduce((a,t)=>a+t.pips,0);
-  const lost=closed.filter(t=>t.pips<0).reduce((a,t)=>a+t.pips,0);
-  const rate=closed.length?Math.round(wins/closed.length*100):0;
+  const trades=d.paper||[], sc=d.score||{};
+  const net=sc.total_pips||0, wins=sc.wins||0, losses=sc.losses||0;
+  const closed=sc.closed||0, rate=sc.win_rate||0;
 
   const profitEl=document.getElementById('profit');
   profitEl.className='profit '+(net>=0?'win':'loss');
@@ -86,14 +84,21 @@ fetch('data.json?t='+Date.now()).then(r=>r.json()).then(d=>{
   }
   requestAnimationFrame(count);
   document.getElementById('profitdetail').innerHTML=
-    '<span class="win">Won '+money(won)+'</span> · <span class="loss">Lost '+money(lost)+'</span><br>'+
-    closed.length+' closed paper trades · '+net.toFixed(1)+' net pips';
+    '<span class="win">'+wins+' wins</span> · <span class="loss">'+losses+' losses</span>'+
+    (sc.open?' · <span class="open">'+sc.open+' open</span>':'')+'<br>'+
+    closed+' closed paper trades · '+(net>0?'+':'')+net.toFixed(1)+' net pips';
 
   document.getElementById('summary').innerHTML=
-    '<div class="stat"><b>'+closed.length+'</b><span>Closed</span></div>'+
-    '<div class="stat"><b>'+wins+'</b><span>Wins</span></div>'+
-    '<div class="stat"><b>'+rate+'%</b><span>Win rate</span></div>'+
+    '<div class="stat"><b>'+closed+'</b><span>Closed</span></div>'+
+    '<div class="stat"><b>'+wins+' / '+losses+'</b><span>Wins / Losses</span></div>'+
+    '<div class="stat"><b class="'+(rate>=(sc.breakeven_rate||100)?'win':'loss')+'">'+rate+'%</b><span>Win rate</span></div>'+
     '<div class="stat"><b class="'+(net>=0?'win':'loss')+'">'+(net>0?'+':'')+net.toFixed(1)+'</b><span>Net pips</span></div>';
+
+  document.getElementById('summary2').innerHTML=
+    '<div class="stat"><b>'+(sc.breakeven_rate||'—')+'%</b><span>Breakeven rate</span></div>'+
+    '<div class="stat"><b class="'+((sc.total_r||0)>=0?'win':'loss')+'">'+((sc.total_r||0)>0?'+':'')+(sc.total_r??'—')+'R</b><span>Total R</span></div>'+
+    '<div class="stat"><b class="'+((sc.expectancy_r||0)>=0?'win':'loss')+'">'+((sc.expectancy_r||0)>0?'+':'')+(sc.expectancy_r??'—')+'R</b><span>Expectancy / trade</span></div>'+
+    '<div class="stat"><b>'+(sc.trades||0)+'</b><span>All signals</span></div>';
 
   const c=document.getElementById('chart'),x=c.getContext('2d'),v=d.chart;
   const min=Math.min(...v),max=Math.max(...v),pad=(max-min)*0.12||0.001;
@@ -129,7 +134,7 @@ fetch('data.json?t='+Date.now()).then(r=>r.json()).then(d=>{
   const box=document.getElementById('paper');
   box.innerHTML=trades.length?trades.map((t,i)=>{
     const cls=t.status==='TARGET'?'win':t.status==='STOP'?'loss':'open';
-    const result=t.pips===null?'still open':(t.pips>0?'+':'')+t.pips+' pips · '+money(t.pips);
+    const result=t.pips===null?'still open':(t.pips>0?'+':'')+t.pips+' pips · '+money(t.pips)+(t.r!=null?' · '+(t.r>0?'+':'')+t.r+'R':'');
     return '<div class="trade" style="animation-delay:'+(i*0.05)+'s"><b>'+t.side+'</b> · '+t.time+' UTC<br>'+
       '<span class="small">Entry '+fmt(t.entry)+' · Stop '+fmt(t.stop)+' · Target '+fmt(t.target)+'</span><br>'+
       '<b class="'+cls+'">'+t.status+'</b> <span class="small">'+result+'</span></div>';
