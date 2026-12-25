@@ -1,4 +1,4 @@
-import json, os, urllib.request
+import json, os, os.path, urllib.request
 from datetime import datetime, timezone, timedelta
 
 topic = os.environ.get("NTFY_TOPIC", "").strip()
@@ -6,15 +6,14 @@ if not topic:
     print("No NTFY_TOPIC secret, skipping alert")
     raise SystemExit
 
-with open("data.json") as f:
+path = "site/data.json" if os.path.exists("site/data.json") else "data.json"
+with open(path) as f:
     d = json.load(f)
 
 if d.get("signal") not in ("BUY", "SELL"):
     print("Signal is WAIT, no alert")
     raise SystemExit
 
-# Only alert for a fresh signal, so rerunning the workflow
-# hours later doesn't buzz you again for an old trade
 try:
     signal_time = datetime.strptime(d["asof"], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
 except Exception:
