@@ -13,15 +13,13 @@ h1{font-size:26px;margin:8px 0 2px;letter-spacing:.5px;animation:fadeUp .6s ease
 h1 .a{color:var(--purp);display:inline-block;animation:spinSlow 9s linear infinite}
 .sub{color:var(--mut);margin:0 0 18px;font-size:14px;animation:fadeUp .6s .05s ease both}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0;animation:fadeUp .6s ease both}
-.card:nth-of-type(1){animation-delay:.10s}
-.card:nth-of-type(2){animation-delay:.18s}
-.card:nth-of-type(3){animation-delay:.26s}
-.card:nth-of-type(4){animation-delay:.34s}
-.card:nth-of-type(5){animation-delay:.42s}
+.card:nth-of-type(1){animation-delay:.10s}.card:nth-of-type(2){animation-delay:.18s}
+.card:nth-of-type(3){animation-delay:.26s}.card:nth-of-type(4){animation-delay:.34s}
+.card:nth-of-type(5){animation-delay:.42s}.card:nth-of-type(6){animation-delay:.50s}
 @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes spinSlow{from{transform:rotate(0)}to{transform:rotate(360deg)}}
 @keyframes pulseGlow{0%,100%{box-shadow:0 0 0 0 rgba(163,113,247,.55)}50%{box-shadow:0 0 28px 7px rgba(163,113,247,.6)}}
-@keyframes breathe{0%,100%{opacity:.6}50%{opacity:1}}
+@keyframes lightning{0%,100%{opacity:.75;text-shadow:none}8%{opacity:1;text-shadow:0 0 14px rgba(248,81,73,.95),0 0 34px rgba(248,81,73,.6)}14%{opacity:.8;text-shadow:none}20%{opacity:1;text-shadow:0 0 18px rgba(248,81,73,1),0 0 44px rgba(248,81,73,.7)}30%,70%{opacity:.9;text-shadow:0 0 8px rgba(248,81,73,.45)}}
 @keyframes blinkDot{0%,100%{opacity:1}50%{opacity:.1}}
 .big{font-size:34px;font-weight:700}
 .mut{color:var(--mut);font-size:14px}
@@ -33,20 +31,24 @@ h1 .a{color:var(--purp);display:inline-block;animation:spinSlow 9s linear infini
 .stat span{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
 .sig{font-size:22px;font-weight:700;padding:6px 0}
 .buy{color:var(--good)} .sell{color:var(--bad)}
-.wait{color:var(--amber);animation:breathe 2.6s ease-in-out infinite}
+.wait{color:#f85149;animation:lightning 2.8s ease-in-out infinite}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
 th{color:var(--mut);font-weight:600}
 tbody tr{animation:fadeUp .5s ease both}
 .scroll{overflow-x:auto}
 .tag{font-size:12px;padding:2px 8px;border-radius:20px;border:1px solid var(--line)}
-canvas{width:100%;height:180px;display:block}
+canvas{width:100%;display:block}
+#chart{height:180px} #equity{height:120px}
 .note{font-size:13px;color:var(--mut)}
 #go{width:100%;padding:18px;font-size:22px;font-weight:800;letter-spacing:3px;border-radius:14px;cursor:pointer;background:#21262d;color:var(--mut);border:2px solid var(--line);transition:all .25s}
 #go:active{transform:scale(.98)}
 #go.on{background:linear-gradient(135deg,#8957e5,#bc8cff);color:#160b2e;border-color:#bc8cff;animation:pulseGlow 2.3s ease-in-out infinite}
 #gostate{text-align:center;margin-top:8px}
 .live-dot{color:#fff;animation:blinkDot 1.1s .7s infinite}
+.purp{color:var(--purp);font-weight:700}
+.bar{height:8px;background:#21262d;border-radius:6px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#8957e5,#bc8cff);width:0;transition:width 1s ease}
 </style>
 </head>
 <body>
@@ -72,15 +74,31 @@ canvas{width:100%;height:180px;display:block}
 </div>
 
 <div class="card">
-<div class="mut">Paper scoreboard (all 8 markets, backtest + live)</div>
+<div class="mut"><span class="purp">● LIVE</span> forward test scoreboard <span id="live-since"></span></div>
+<div class="grid">
+<div class="stat"><b id="l-closed">–</b><span>Closed / 30 goal</span></div>
+<div class="stat"><b id="l-open">–</b><span>Open now</span></div>
+<div class="stat"><b id="l-winrate">–</b><span>Win rate</span></div>
+<div class="stat"><b id="l-totalr">–</b><span>Live total R</span></div>
+<div class="stat"><b id="l-exp">–</b><span>Expectancy / trade</span></div>
+<div class="stat"><b id="l-wl">–</b><span>Wins / Losses</span></div>
+</div>
+<div class="bar"><i id="l-bar"></i></div>
+<p class="note" id="l-verdict">Collecting evidence…</p>
+</div>
+
+<div class="card">
+<div class="mut">All history (backtest + live)</div>
 <div class="grid">
 <div class="stat"><b id="s-closed">–</b><span>Closed trades</span></div>
 <div class="stat"><b id="s-winrate">–</b><span>Win rate</span></div>
 <div class="stat"><b>20%</b><span>Breakeven needed</span></div>
 <div class="stat"><b id="s-totalr">–</b><span>Total R</span></div>
 <div class="stat"><b id="s-exp">–</b><span>Expectancy / trade</span></div>
-<div class="stat"><b id="s-wl">–</b><span>Wins / Losses</span></div>
+<div class="stat"><b id="s-dd">–</b><span>Max drawdown</span></div>
 </div>
+<canvas id="equity" width="700" height="120"></canvas>
+<div class="mut">Equity curve, cumulative R per closed trade</div>
 <p class="note">R = risk per trade. Risk $10 per trade, +1R = +$10, −1R = −$10, target hit = +$40. Expect to lose about 3 of 4 trades; winners pay for losers.</p>
 </div>
 
@@ -114,6 +132,7 @@ goBtn.onclick = function(){
 paintGo();
 
 function fmt(x){ return x==null ? '–' : (Math.abs(x)>=100 ? x.toFixed(2) : x.toFixed(5).replace(/0+$/,'').replace(/\.$/,'')); }
+function signed(x){ return x==null ? '–' : (x>0?'+':'') + x; }
 fetch('data.json?t=' + Date.now()).then(function(r){ return r.json(); }).then(function(d){
   document.getElementById('price').textContent = fmt(d.price);
   document.getElementById('asof').textContent = d.asof;
@@ -125,18 +144,31 @@ fetch('data.json?t=' + Date.now()).then(function(r){ return r.json(); }).then(fu
         + '<div class="mut">Entry ' + fmt(s.entry) + ' · Stop ' + fmt(s.stop) + ' · Target ' + fmt(s.target) + '</div>';
     }).join('<hr style="border-color:#30363d">');
   } else {
-    sigBox.innerHTML = '<div class="sig wait">WAIT — no breakout this hour</div>';
+    sigBox.innerHTML = '<div class="sig wait">⚡ WAIT ⚡ — no breakout this hour</div>';
   }
+  var L = d.live;
+  document.getElementById('live-since').textContent = '(since ' + d.live_start.slice(0,10) + ')';
+  document.getElementById('l-closed').textContent = L.closed;
+  document.getElementById('l-open').textContent = L.open;
+  document.getElementById('l-winrate').textContent = L.win_rate==null?'–':L.win_rate+'%';
+  document.getElementById('l-totalr').textContent = signed(L.total_r) + 'R';
+  document.getElementById('l-exp').textContent = L.expectancy_r==null?'–':signed(L.expectancy_r) + 'R';
+  document.getElementById('l-wl').textContent = L.wins + ' / ' + L.losses;
+  document.getElementById('l-bar').style.width = Math.min(L.closed/30*100,100) + '%';
+  document.getElementById('l-verdict').textContent = L.closed < 30
+    ? 'Stage 2 progress: ' + L.closed + '/30 live trades. No verdict yet, sample too small.'
+    : (L.expectancy_r > 0 ? '30+ live trades, expectancy positive. Stage 2 PASSED, broker demo next.'
+                          : '30+ live trades, expectancy not positive. Strategy fails forward test, back to research.');
   var s = d.score;
   document.getElementById('s-closed').textContent = s.closed;
   document.getElementById('s-winrate').textContent = s.win_rate==null?'–':s.win_rate+'%';
-  document.getElementById('s-totalr').textContent = (s.total_r>0?'+':'') + s.total_r + 'R';
-  document.getElementById('s-exp').textContent = s.expectancy_r==null?'–':(s.expectancy_r>0?'+':'') + s.expectancy_r + 'R';
-  document.getElementById('s-wl').textContent = s.wins + ' / ' + s.losses;
+  document.getElementById('s-totalr').textContent = signed(s.total_r) + 'R';
+  document.getElementById('s-exp').textContent = signed(s.expectancy_r) + 'R';
+  document.getElementById('s-dd').textContent = '-' + s.max_dd_r + 'R';
   document.getElementById('trades').innerHTML = d.paper.map(function(t,i){
     return '<tr style="animation-delay:' + (i*0.05) + 's"><td>' + t.time + '</td><td>' + t.symbol + '</td><td class="' + (t.side==='BUY'?'buy':'sell') + '">' + t.side + '</td>'
       + '<td>' + fmt(t.entry) + '</td><td>' + fmt(t.stop) + '</td><td>' + fmt(t.target) + '</td>'
-      + '<td><span class="tag">' + t.status + '</span></td><td>' + (t.r==null?'–':(t.r>0?'+':'')+t.r) + '</td></tr>';
+      + '<td><span class="tag">' + t.status + '</span></td><td>' + (t.r==null?'–':signed(t.r)) + '</td></tr>';
   }).join('') || '<tr><td colspan="8" class="mut">No trades yet</td></tr>';
 
   var c = document.getElementById('chart'), ctx = c.getContext('2d');
@@ -154,7 +186,7 @@ fetch('data.json?t=' + Date.now()).then(function(r){ return r.json(); }).then(fu
     ctx.clearRect(0,0,c.width,c.height);
     for (var i=0;i<n;i++){
       var k = candles[i], up = k[3] >= k[0];
-      var col = up ? '#2ea8a0' : '#a371f7';
+      var col = up ? '#3fb950' : '#f85149';
       var x = i*slot + slot/2;
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, Y(k[1])); ctx.lineTo(x, Y(k[2])); ctx.stroke();
@@ -164,6 +196,30 @@ fetch('data.json?t=' + Date.now()).then(function(r){ return r.json(); }).then(fu
     if (p < 1) requestAnimationFrame(draw);
   }
   requestAnimationFrame(draw);
+
+  var ec = document.getElementById('equity'), ex = ec.getContext('2d');
+  var eq = s.equity, elo = Math.min.apply(null, eq.concat([0])), ehi = Math.max.apply(null, eq.concat([0]));
+  var epad = (ehi-elo)*0.1 || 1;
+  function EY(p){ return ec.height - ((p-elo+epad)/(ehi-elo+2*epad))*ec.height; }
+  var estart = null;
+  function edraw(ts){
+    if (!estart) estart = ts;
+    var p = Math.min((ts-estart)/1400, 1);
+    var n = Math.max(2, Math.floor(eq.length * p));
+    ex.clearRect(0,0,ec.width,ec.height);
+    ex.strokeStyle = '#30363d'; ex.lineWidth = 1;
+    ex.beginPath(); ex.moveTo(0, EY(0)); ex.lineTo(ec.width, EY(0)); ex.stroke();
+    ex.strokeStyle = '#a371f7'; ex.lineWidth = 2; ex.beginPath();
+    for (var i=0;i<n;i++){
+      var x = i/(eq.length-1)*ec.width, y = EY(eq[i]);
+      if (i) ex.lineTo(x,y); else ex.moveTo(x,y);
+    }
+    ex.stroke();
+    ex.lineTo((n-1)/(eq.length-1)*ec.width, EY(0)); ex.lineTo(0, EY(0)); ex.closePath();
+    ex.fillStyle = 'rgba(163,113,247,.15)'; ex.fill();
+    if (p < 1) requestAnimationFrame(edraw);
+  }
+  requestAnimationFrame(edraw);
 }).catch(function(e){
   document.getElementById('signals').innerHTML = '<div class="sig sell">Load error: ' + e.message + '</div>';
 });
