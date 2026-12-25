@@ -53,16 +53,16 @@ def paper(rows, target_share=TARGET):
         d = step.get(rows[t][0].date())
         if not d: continue
         entry = v[t]; stop = entry - side*d; target = entry + side*d*target_share
-        status = 'OPEN'; exit_price = None; busy = len(v)
+        status = 'OPEN'; exit_price = None; busy = len(v); held = None
         for j in range(t+1, len(v)):
             if side*(v[j]-target) >= 0:
-                status, exit_price, busy = 'TARGET', target, j; break
+                status, exit_price, busy, held = 'TARGET', target, j, j-t; break
             if side*(v[j]-stop) <= 0:
-                status, exit_price, busy = 'STOP', stop, j; break
+                status, exit_price, busy, held = 'STOP', stop, j, j-t; break
         trades.append(dict(
             time=(rows[t][0] + dt.timedelta(hours=1)).strftime('%Y-%m-%d %H:%M'),
             side='BUY' if side > 0 else 'SELL', entry=entry, stop=stop, target=target,
-            status=status,
+            status=status, held_hours=held,
             pips=round((exit_price-entry)*side*10000, 1) if exit_price else None,
             r=round(target_share if status == 'TARGET' else -1.0, 2) if exit_price else None))
     return trades
@@ -87,12 +87,27 @@ def scoreboard(trades, target_share=TARGET):
 
 def sweep(rows):
     print('TARGET SWEEP  (same signals, same stops)')
-    print('target  trades  W/L     win%   breakeven%  totalR  expectancyR  pips')
-    for ts in (0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0):
-        sc = scoreboard(paper(rows, ts), ts)
+    print('target  trades  W/L     win%   breakeven%  totalR  expectancyR  pips    avgHoldH  maxHoldH')
+    for ts in (0.3, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0):
+        tr = paper(rows, ts)
+        sc = scoreboard(tr, ts)
+        held = [t['held_hours'] for t in tr if t['held_hours']]
+        avg_h = round(sum(held)/len(held)) if held else 0
+        max_h = max(held) if held else 0
         print(f"{ts:<7} {sc['closed']:<7} {sc['wins']}/{sc['losses']:<5} "
               f"{sc['win_rate']:<6} {sc['breakeven_rate']:<11} "
-              f"{sc['total_r']:<7} {sc['expectancy_r']:<12} {sc['total_pips']}")
+              f"{sc['total_r']:<7} {sc['expectancy_r']:<12} {sc['total_pips']:<7} {avg_h:<9} {max_h}")
+    print()
+    print('SPLIT-HALF TEST  (first half of trades vs second half)')
+    print('target  half1: trades W/L totalR   half2: trades W/L totalR')
+    for ts in (0.3, 1.0, 2.0, 3.0, 4.0):
+        closed = [t for t in paper(rows, ts) if t['status'] in ('TARGET', 'STOP')]
+        mid = len(closed)//2
+        halves = []
+        for part in (closed[:mid], closed[mid:]):
+            w = sum(1 for t in part if t['status'] == 'TARGET')
+            halves.append(f"{len(part)} trades {w}/{len(part)-w} {round(sum(t['r'] for t in part),2)}R")
+        print(f"{ts:<7} {halves[0]:<28} {halves[1]}")
 
 def build(rows, now):
     t, price = rows[-1]
