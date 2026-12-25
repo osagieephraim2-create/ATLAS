@@ -123,6 +123,25 @@ canvas{width:100%;display:block}
 </div>
 
 <script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(function(e){});
+}
+function phoneNotify(title, body){
+  try {
+    if (!('Notification' in window)) return;
+    function show(){
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.ready.then(function(reg){
+          reg.showNotification(title, { body: body, vibrate: [60,40,120], tag: 'atlas-engage' });
+        }).catch(function(){});
+      }
+    }
+    if (Notification.permission === 'granted') show();
+    else if (Notification.permission !== 'denied') {
+      Notification.requestPermission().then(function(p){ if (p === 'granted') show(); });
+    }
+  } catch(e) {}
+}
 var engaged = false;
 try { engaged = localStorage.getItem('atlas_go') === '1'; } catch(e) {}
 var goBtn = document.getElementById('go');
@@ -138,23 +157,14 @@ function notifyEngaged(){
   toast.classList.add('show');
   setTimeout(function(){ toast.classList.remove('show'); }, 3400);
   if (navigator.vibrate) navigator.vibrate([60,40,120]);
-  try {
-    if ('Notification' in window) {
-      if (Notification.permission === 'granted') {
-        new Notification('◈ ATLAS ENGAGED', { body: 'Paper auto-trade ON. Stage 2 forward test running.' });
-      } else if (Notification.permission !== 'denied') {
-        Notification.requestPermission().then(function(p){
-          if (p === 'granted') new Notification('◈ ATLAS ENGAGED', { body: 'Paper auto-trade ON. Stage 2 forward test running.' });
-        });
-      }
-    }
-  } catch(e) {}
+  phoneNotify('◈ ATLAS ENGAGED', 'Paper auto-trade ON. Stage 2 forward test running.');
 }
 function notifyDisengaged(){
   toast.innerHTML = '◈ ATLAS STANDING DOWN<small>Paper auto-trade OFF</small>';
   toast.classList.add('show');
   setTimeout(function(){ toast.classList.remove('show'); }, 2600);
   if (navigator.vibrate) navigator.vibrate(60);
+  phoneNotify('◈ ATLAS STANDING DOWN', 'Paper auto-trade OFF.');
 }
 goBtn.onclick = function(){
   if (!engaged && !confirm('Engage paper auto-trading? No real money, no broker connected yet.')) return;
