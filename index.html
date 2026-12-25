@@ -5,20 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ATLAS — EUR/USD Advisor (Demo)</title>
 <style>
-body{font-family:system-ui,Arial,sans-serif;background:#0b1220;color:#e8eef7;margin:0;padding:20px}
-.card{background:#131d33;border:1px solid #26365c;border-radius:16px;padding:18px;margin:0 auto 16px;max-width:760px}
-h1{margin:0 0 4px;font-size:28px} .muted{color:#9fb0cc} .price{font-size:34px;font-weight:700}
-.signal{font-size:42px;font-weight:800;letter-spacing:1px}
-.wait{color:#f5c542}.buy{color:#2ecc71}.sell{color:#ff5c5c}
-canvas{width:100%;height:220px;background:#0e1730;border-radius:12px}
-.trade{border-top:1px solid #26365c;padding:12px 0}
-.win{color:#2ecc71}.loss{color:#ff5c5c}.open{color:#f5c542}
-.small{font-size:14px;color:#c6d2e8;line-height:1.5}
+*{box-sizing:border-box}
+body{font-family:system-ui,Arial,sans-serif;background:#000;color:#f2f2f2;margin:0;padding:20px;overflow-x:hidden}
+body:before{content:"";position:fixed;inset:-50%;background:radial-gradient(circle at 30% 20%,rgba(120,120,255,.16),transparent 35%),radial-gradient(circle at 80% 90%,rgba(0,255,170,.10),transparent 35%);animation:drift 14s ease-in-out infinite alternate;pointer-events:none}
+@keyframes drift{from{transform:translate(-2%,-2%) rotate(0deg)}to{transform:translate(2%,2%) rotate(4deg)}}
+.card{position:relative;background:rgba(10,10,12,.92);border:1px solid #2a2a30;border-radius:18px;padding:18px;margin:0 auto 16px;max-width:760px;box-shadow:0 0 35px rgba(0,0,0,.9);animation:rise .7s ease both}
+.card:nth-child(2){animation-delay:.12s}.card:nth-child(3){animation-delay:.24s}
+@keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+h1{margin:0 0 4px;font-size:30px;letter-spacing:3px}
+.muted{color:#9a9aa3}.price{font-size:36px;font-weight:800}
+.signal{font-size:46px;font-weight:900;letter-spacing:2px;animation:pulse 2.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{transform:scale(1);filter:drop-shadow(0 0 0 transparent)}50%{transform:scale(1.035);filter:drop-shadow(0 0 16px currentColor)}}
+.wait{color:#f5c542}.buy{color:#00e676}.sell{color:#ff3b30}
+canvas{width:100%;height:220px;background:#050505;border:1px solid #222;border-radius:12px}
+.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.stat{background:#111;border:1px solid #2c2c33;border-radius:14px;padding:12px;text-align:center}
+.stat b{display:block;font-size:22px}.stat span{font-size:12px;color:#9a9aa3;text-transform:uppercase;letter-spacing:1px}
+.trade{border-top:1px solid #26262c;padding:12px 0;animation:rise .5s ease both}
+.win{color:#00e676}.loss{color:#ff3b30}.open{color:#f5c542}
+.small{font-size:14px;color:#c9c9d1;line-height:1.5}
+.moon{display:inline-block;animation:bob 3s ease-in-out infinite}
+@keyframes bob{0%,100%{transform:translateY(0) rotate(-5deg)}50%{transform:translateY(-6px) rotate(5deg)}}
+@media(max-width:560px){.summary{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
 <body>
 <div class="card">
-<h1>ATLAS</h1>
+<h1>ATLAS <span class="moon">🌚</span></h1>
 <div class="muted">EUR/USD hourly advisor · Demo only · Unconfirmed pattern</div>
 <p class="price" id="price">Loading…</p>
 <div class="muted" id="asof"></div>
@@ -34,6 +47,7 @@ canvas{width:100%;height:220px;background:#0e1730;border-radius:12px}
 <div class="card">
 <h2>Paper trades</h2>
 <div class="muted">Real ATLAS signals, simulated only. No broker, no real money. Judged on hourly closes.</div>
+<div class="summary" id="summary"></div>
 <div id="paper">Loading paper trades…</div>
 </div>
 
@@ -51,19 +65,37 @@ fetch('data.json?t='+Date.now()).then(r=>r.json()).then(d=>{
 
   const c=document.getElementById('chart'),x=c.getContext('2d'),v=d.chart;
   const min=Math.min(...v),max=Math.max(...v),pad=(max-min)*0.1||0.001;
-  x.clearRect(0,0,c.width,c.height);x.strokeStyle='#5ea1ff';x.lineWidth=3;x.beginPath();
-  v.forEach((p,i)=>{
-    const px=i/(v.length-1)*c.width;
-    const py=c.height-((p-min+pad)/(max-min+2*pad))*c.height;
-    i?x.lineTo(px,py):x.moveTo(px,py);
-  });x.stroke();
+  let start=null;
+  function draw(ts){
+    if(!start)start=ts;
+    const p=Math.min(1,(ts-start)/1400),n=Math.max(2,Math.floor(v.length*p));
+    x.clearRect(0,0,c.width,c.height);
+    x.strokeStyle='#fff';x.lineWidth=3;x.shadowColor='#8ab4ff';x.shadowBlur=12;x.beginPath();
+    v.slice(0,n).forEach((price,i)=>{
+      const px=i/(v.length-1)*c.width;
+      const py=c.height-((price-min+pad)/(max-min+2*pad))*c.height;
+      i?x.lineTo(px,py):x.moveTo(px,py);
+    });x.stroke();
+    if(p<1)requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+
+  const trades=d.paper||[],closed=trades.filter(t=>t.pips!==null);
+  const wins=closed.filter(t=>t.status==='TARGET').length;
+  const net=closed.reduce((a,t)=>a+t.pips,0);
+  const rate=closed.length?Math.round(wins/closed.length*100):0;
+  document.getElementById('summary').innerHTML=
+    '<div class="stat"><b>'+closed.length+'</b><span>Closed</span></div>'+
+    '<div class="stat"><b>'+wins+'</b><span>Wins</span></div>'+
+    '<div class="stat"><b>'+rate+'%</b><span>Win rate</span></div>'+
+    '<div class="stat"><b class="'+(net>=0?'win':'loss')+'">'+(net>0?'+':'')+net.toFixed(1)+'</b><span>Net pips</span></div>';
 
   const box=document.getElementById('paper');
-  if(!d.paper||!d.paper.length){box.innerHTML='<p>No paper trades yet.</p>';return;}
-  box.innerHTML=d.paper.map(t=>{
+  if(!trades.length){box.innerHTML='<p>No paper trades yet.</p>';return;}
+  box.innerHTML=trades.map((t,i)=>{
     const cls=t.status==='TARGET'?'win':t.status==='STOP'?'loss':'open';
     const result=t.pips===null?'still open':(t.pips>0?'+':'')+t.pips+' pips';
-    return '<div class="trade"><b>'+t.side+'</b> · '+t.time+' UTC<br>'+
+    return '<div class="trade" style="animation-delay:'+(i*0.05)+'s"><b>'+t.side+'</b> · '+t.time+' UTC<br>'+
       '<span class="small">Entry '+fmt(t.entry)+' · Stop '+fmt(t.stop)+' · Target '+fmt(t.target)+'</span><br>'+
       '<b class="'+cls+'">'+t.status+'</b> <span class="small">'+result+'</span></div>';
   }).join('');
