@@ -6,6 +6,7 @@ TARGET = 0.3
 COST_PIPS = 1.0
 SYMBOLS = {'EUR/USD': 0.0001, 'GBP/USD': 0.0001, 'USD/JPY': 0.01, 'XAU/USD': 0.1}
 UNTOUCHED = {'AUD/USD': 0.0001, 'USD/CHF': 0.0001, 'USD/CAD': 0.0001, 'NZD/USD': 0.0001}
+ALL_SYMBOLS = {**SYMBOLS, **UNTOUCHED}
 LIVE = 'EUR/USD'
 
 def fetch(symbol=LIVE):
@@ -49,7 +50,23 @@ def hs_signals(rows):
                     found[t] = dict(side=side, head=pb, shoulder=pe, neck=neck)
     return found
 
-STRATEGIES = {'head_shoulders': hs_signals}
+def breakout_signals(rows, lookback=48):
+    """Buy break above highest close of prior N hours, sell break below lowest."""
+    v = [c for _, c in rows]; found = {}
+    for t in range(lookback + 1, len(v)):
+        hi = max(v[t-lookback:t]); lo = min(v[t-lookback:t])
+        if v[t] > hi and v[t-1] <= hi:
+            found[t] = dict(side=1, head=v[t] + 1, shoulder=v[t], neck=v[t])
+        elif v[t] < lo and v[t-1] >= lo:
+            found[t] = dict(side=-1, head=v[t] - 1, shoulder=v[t], neck=v[t])
+    return found
+
+STRATEGIES = {
+    'head_shoulders': hs_signals,
+    'breakout_24': lambda rows: breakout_signals(rows, 24),
+    'breakout_48': lambda rows: breakout_signals(rows, 48),
+    'breakout_96': lambda rows: breakout_signals(rows, 96),
+}
 
 def exits(name, sig, entry, vol):
     side = sig['side']
@@ -59,6 +76,10 @@ def exits(name, sig, entry, vol):
         share = float(name.split('_')[1])
         height = abs(sig['head'] - sig['neck'])
         return sig['shoulder'], entry + side*height*share
+    if name.startswith('breakout_'):
+        rr = float(name.split('_')[1])
+        risk = vol / 2
+        return entry - side*risk, entry + side*risk*rr
     raise ValueError(name)
 
 def paper(rows, strategy='head_shoulders', exit_name='current', pip=0.0001, cost=COST_PIPS, min_ratio=0.0):
@@ -111,19 +132,18 @@ def report(label, trades):
           f"win {sc['win_rate']}%  total {sc['total_r']}R  exp {sc['expectancy_r']}R  "
           f"halves {h[0]}R / {h[1]}R  avgHold {avg_h}h")
 
-def lab(all_rows, untouched):
-    print('SALVAGE TEST: textbook 1.0x, cost 2pip, min stop distance filter')
-    print('filter = stop must be at least this share of pattern height')
-    for ratio in (0.0, 0.2, 0.3, 0.5):
-        orig, unt = [], []
-        for symbol, rows in all_rows.items():
-            orig += paper(rows, 'head_shoulders', 'textbook_1.0', SYMBOLS[symbol], 2.0, ratio)
-        for symbol, rows in untouched.items():
-            unt += paper(rows, 'head_shoulders', 'textbook_1.0', UNTOUCHED[symbol], 2.0, ratio)
-        report(f"filter {ratio} ORIGINAL", orig)
-        report(f"filter {ratio} UNTOUCHED", unt)
-        report(f"filter {ratio} ALL 8", orig + unt)
+def lab(all_data):
+    print('STRATEGY 2: TREND BREAKOUT, all 8 markets pooled, cost 2pip')
+    for strat in ('breakout_24', 'breakout_48', 'breakout_96'):
+        for rr in ('1.5', '2.0', '3.0'):
+            pooled = []
+            for symbol, rows in all_data.items():
+                pooled += paper(rows, strat, 'breakout_' + rr, ALL_SYMBOLS[symbol], 2.0)
+            report(f"{strat} target {rr}R", pooled)
         print()
+    print('breakout_48 target 2.0R per market:')
+    for symbol, rows in all_data.items():
+        report(symbol, paper(rows, 'breakout_48', 'breakout_2.0', ALL_SYMBOLS[symbol], 2.0))
 
 def build(rows, now):
     t, price = rows[-1]
@@ -140,10 +160,9 @@ def build(rows, now):
     return out
 
 if __name__ == '__main__':
-    all_rows = {symbol: fetch(symbol) for symbol in SYMBOLS}
-    untouched = {symbol: fetch(symbol) for symbol in UNTOUCHED}
-    lab(all_rows, untouched)
-    data = build(all_rows[LIVE], dt.datetime.now(UTC))
+    all_data = {symbol: fetch(symbol) for symbol in ALL_SYMBOLS}
+    lab(all_data)
+    data = build(all_data[LIVE], dt.datetime.now(UTC))
     os.makedirs('site', exist_ok=True)
     json.dump(data, open('site/data.json', 'w'))
     with open('index.html') as a, open('site/index.html', 'w') as b:
