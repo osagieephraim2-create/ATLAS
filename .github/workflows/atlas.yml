@@ -1,7 +1,7 @@
 name: ATLAS
 on:
   schedule:
-    - cron: "4,19 * * * *"
+    - cron: "5 * * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,16 +11,28 @@ concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
-  run:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - run: python3 atlas_bot.py
         env:
           TWELVE_KEY: ${{ secrets.TWELVE_KEY }}
+      - run: python3 notify.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
-      - uses: actions/deploy-pages@v4
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
