@@ -2,104 +2,74 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ATLAS</title>
-<meta name="claude:search" content="A dark, phone-sized EUR/USD trading app preview showing a saved copy of real daily reference rates, a forecast test table and made-up example trades. It has Home, Trades, Performance and Settings screens, an Advisor or Auto switch and a Stop button. It does not use live prices, give signals or place trades.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATLAS — EUR/USD Advisor (Demo)</title>
 <style>
-:root{--bg:#0d1117;--card:#161b22;--line:#2a313c;--text:#e6edf3;--mute:#8b949e;--up:#3fb950;--down:#f85149;--warn:#d29922;--accent:#58a6ff}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif}
-main{max-width:480px;margin:0 auto;padding:12px 14px 90px}
-h2{font-size:13px;color:var(--mute);margin:0 0 8px;font-weight:600}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
-.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0}
-.mute{color:var(--mute);font-size:13px}.up{color:var(--up)}.down{color:var(--down)}
-button,select{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
-button.on{border-color:var(--accent);color:var(--accent)}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+body{font-family:system-ui,Arial,sans-serif;background:#0b1220;color:#e8eef7;margin:0;padding:20px}
+.card{background:#131d33;border:1px solid #26365c;border-radius:16px;padding:18px;margin:0 auto 16px;max-width:760px}
+h1{margin:0 0 4px;font-size:28px} .muted{color:#9fb0cc} .price{font-size:34px;font-weight:700}
+.signal{font-size:42px;font-weight:800;letter-spacing:1px}
+.wait{color:#f5c542}.buy{color:#2ecc71}.sell{color:#ff5c5c}
+canvas{width:100%;height:220px;background:#0e1730;border-radius:12px}
+.trade{border-top:1px solid #26365c;padding:12px 0}
+.win{color:#2ecc71}.loss{color:#ff5c5c}.open{color:#f5c542}
+.small{font-size:14px;color:#c6d2e8;line-height:1.5}
 </style>
 </head>
 <body>
-<main>
-<style>.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.tag{border:1px solid var(--warn);color:var(--warn);border-radius:20px;padding:3px 10px;font-size:12px}</style>
-<div class="top"><strong>ATLAS · EUR/USD</strong><span class="tag">HOURLY · DEMO</span></div>
+<div class="card">
+<h1>ATLAS</h1>
+<div class="muted">EUR/USD hourly advisor · Demo only · Unconfirmed pattern</div>
+<p class="price" id="price">Loading…</p>
+<div class="muted" id="asof"></div>
+<p class="signal wait" id="signal">WAIT</p>
+<div class="small" id="details">Checking for a head and shoulders signal…</div>
+</div>
 
-<section id="home">
-<style>.price{font-size:34px;font-weight:700}.sig{font-size:40px;font-weight:800;margin:0}.modes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}#stop{width:100%;background:var(--down);border:0;color:#fff;font-weight:700;padding:14px;margin-top:10px}svg{width:100%;height:110px;display:block}</style>
-<div class="card"><div class="price" id="price">...</div><div class="mute" id="asof">Loading</div><svg id="chart" viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="Last 72 hourly prices"></svg><div class="mute">Last 72 hours of trading.</div></div>
-<div class="card"><h2>Head and shoulders signal (unconfirmed, demo only)</h2><p class="sig" id="sig" style="color:var(--warn)">WAIT</p><div id="levels"></div><p class="mute" id="why"></p></div>
-<div class="card" id="patterns"><h2>Head and shoulders vs random (hourly)</h2><p class="mute">Green or red light = a signal in the latest hour. Random is only a comparison, not a signal.</p><h2 style="margin-top:14px">Target 30% of risk</h2><div class="row"><span><span style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;background:var(--line)"></span>Head and shoulders<br><span class="mute"><b class="up">PASSED</b> · +1.9 then +6.2 pips a trade</span></span><b>84%</b></div><div class="row"><span>Random<br><span class="mute">-1.6 then -3.1 pips a trade</span></span><b>74%</b></div><h2 style="margin-top:14px">Target 10% of risk</h2><div class="row"><span><span style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;background:var(--line)"></span>Head and shoulders<br><span class="mute">-2.0 then +1.9 pips a trade</span></span><b>94%</b></div><div class="row"><span>Random<br><span class="mute">-1.1 then -1.6 pips a trade</span></span><b>90%</b></div><p class="mute">Periods: 2018 to 2023, then 2024 onward. Win % is from the second. Past results are not a promise.</p></div>
-<div class="card"><h2>Mode</h2><div class="modes"><button id="advisor">Advisor</button><button id="auto">Auto (demo)</button><button id="risky">High risk</button></div>
-<p id="status" role="status"></p><button id="stop">STOP</button></div>
-</section>
+<div class="card">
+<h2>Last 72 hours</h2>
+<canvas id="chart" width="900" height="300"></canvas>
+</div>
 
-<section id="trades" hidden>
-<div class="card"><h2>Closed trades (made-up examples)</h2><div id="list"></div></div>
-<p class="mute">No open trades.</p>
-</section>
-
-<section id="performance" hidden>
-<div class="card"><h2>Forecast test, 2005 to 2024</h2><p class="mute">Average miss per day in pips (1 pip = 0.0001). Smaller is better.</p><div class="row"><span>Same as yesterday<br><span class="mute">the one to beat</span></span><b>50.5</b></div><div class="row"><span>Straight-line model<br><span class="mute">50.1% direction</span></span><b>50.6</b></div><div class="row"><span>Random Forest<br><span class="mute">49.6% direction</span></span><b>50.7</b></div><div class="row"><span>Gradient boosting<br><span class="mute">50.8% direction</span></span><b>50.9</b></div><div class="row"><span>Average of last 5 days<br><span class="mute">50.8% direction</span></span><b>77.1</b></div><div class="row"><span>Old v0.1 method<br><span class="mute">49.1% direction</span></span><b>93.9</b></div></div>
-<p class="mute">No model beat "same as yesterday". 2025 and 2026 are held back for a final check.</p>
-</section>
-
-<section id="settings" hidden>
-<style>#settings label{display:flex;justify-content:space-between;align-items:center;padding:8px 0;gap:10px}</style>
-<div class="card"><h2>Safety limits</h2>
-<label>Risk per trade <select id="risk"><option value="0.25">0.25%</option><option value="0.5" selected>0.5%</option></select></label>
-<label>Daily loss limit <select id="daily"><option value="1">1%</option><option value="2" selected>2%</option></select></label>
-<div class="row"><span>Open trades at once</span><b>1</b></div>
-<div class="row"><span>Account type</span><b>Demo only</b></div>
-<p class="mute">Saved on this phone where the browser allows. These do not control any trading yet.</p></div>
-</section>
-</main>
-
-<style>nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--line)}nav a{color:var(--mute);text-decoration:none;text-align:center;padding:16px 2px;font-size:13px}nav a.on{color:var(--accent);font-weight:700}</style>
-<nav><a href="#home">Home</a><a href="#trades">Trades</a><a href="#performance">Performance</a><a href="#settings">Settings</a></nav>
+<div class="card">
+<h2>Paper trades</h2>
+<div class="muted">Real ATLAS signals, simulated only. No broker, no real money. Judged on hourly closes.</div>
+<div id="paper">Loading paper trades…</div>
+</div>
 
 <script>
-const $=i=>document.getElementById(i);
-const pages=['home','trades','performance','settings'];
-function show(){const p=pages.includes(location.hash.slice(1))?location.hash.slice(1):'home';
-pages.forEach(n=>$(n).hidden=n!==p);
-document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.hash==='#'+p));scrollTo(0,0)}
-addEventListener('hashchange',show);show();
+const fmt=n=>Number(n).toFixed(5);
+fetch('data.json?t='+Date.now()).then(r=>r.json()).then(d=>{
+  document.getElementById('price').textContent=fmt(d.price);
+  document.getElementById('asof').textContent='Hour ending '+d.asof+' UTC'+(d.stale?' · DATA STALE':'');
+  const s=document.getElementById('signal');
+  s.textContent=d.signal;
+  s.className='signal '+(d.signal==='BUY'?'buy':d.signal==='SELL'?'sell':'wait');
+  document.getElementById('details').innerHTML=d.signal==='WAIT'
+    ? 'No head and shoulders break in the latest hour. ATLAS is abstaining.'
+    : 'Entry <b>'+fmt(d.entry)+'</b><br>Stop <b>'+fmt(d.stop)+'</b><br>Target <b>'+fmt(d.target)+'</b>';
 
-async function load(){
-try{const d=await (await fetch('data.json?'+Date.now())).json();
-const old=Date.now()-Date.parse(d.asof.replace(' ','T')+'Z')>7200000;
-const sig=old?'WAIT':d.signal;
-$('price').textContent=d.price.toFixed(5);
-$('asof').textContent='Hour ending '+d.asof+' UTC (Nigeria is 1 hour ahead).'+(old?' OLD DATA.':'');
-const lo=Math.min(...d.chart),hi=Math.max(...d.chart);
-$('chart').innerHTML='<polyline fill="none" stroke="#58a6ff" stroke-width="2" vector-effect="non-scaling-stroke" points="'+d.chart.map((v,i)=>(i*300/(d.chart.length-1))+','+(95-(v-lo)/(hi-lo||1)*90)).join(' ')+'"/>';
-const col=sig==='BUY'?'var(--up)':sig==='SELL'?'var(--down)':'var(--warn)';
-$('sig').textContent=sig;$('sig').style.color=col;
-$('levels').innerHTML=sig==='WAIT'?'':[['Entry',d.entry],['Stop-loss',d.stop],['Target',d.target]].map(x=>'<div class="row"><span>'+x[0]+'</span><b>'+x[1].toFixed(5)+'</b></div>').join('');
-$('why').textContent=old?'Prices are old, so no signal. The market may be closed.':sig==='WAIT'?'No head and shoulders pattern in the latest hour.':'Pattern broke its neckline. Check the price now before acting; this can arrive late.';
-const dot=document.querySelector('#patterns span span');if(dot)dot.style.background=sig==='WAIT'?'var(--line)':col;
-}catch(e){$('asof').textContent='Could not load prices.';$('sig').textContent='WAIT'}}
-load();setInterval(load,300000);
+  const c=document.getElementById('chart'),x=c.getContext('2d'),v=d.chart;
+  const min=Math.min(...v),max=Math.max(...v),pad=(max-min)*0.1||0.001;
+  x.clearRect(0,0,c.width,c.height);x.strokeStyle='#5ea1ff';x.lineWidth=3;x.beginPath();
+  v.forEach((p,i)=>{
+    const px=i/(v.length-1)*c.width;
+    const py=c.height-((p-min+pad)/(max-min+2*pad))*c.height;
+    i?x.lineTo(px,py):x.moveTo(px,py);
+  });x.stroke();
 
-const trades=[['Buy',7.5],['Sell',-5],['Buy',-5],['Sell',7.5],['Buy',-5],['Buy',7.5],['Sell',-5],['Sell',-5]];
-const money=v=>(v<0?'-$':'+$')+Math.abs(v).toFixed(2);
-const row=(a,b,c)=>'<div class="row"><span>'+a+'</span><b class="'+(c||'')+'">'+b+'</b></div>';
-$('list').innerHTML=trades.map((t,i)=>row('#'+(i+1)+' '+t[0],money(t[1]),t[1]>0?'up':'down')).join('');
-let s={mode:'advisor',stopped:false,risk:'0.5',daily:'2'};
-try{Object.assign(s,JSON.parse(localStorage.getItem('atlas')||'{}'))}catch(e){}
-function paint(){$('advisor').classList.toggle('on',!s.stopped&&s.mode==='advisor');
-$('auto').classList.toggle('on',!s.stopped&&s.mode==='auto');
-$('risky').classList.toggle('on',!s.stopped&&s.mode==='risky');
-$('status').textContent=s.stopped?'Stopped. Choose a mode to restart.':s.mode==='risky'?'High risk, high reward: not built yet. Bigger possible gains also mean bigger losses.':s.mode==='auto'?'Auto preview: no real or demo orders are sent.':'Advisor preview: you would place the trade yourself.';
-$('risk').value=s.risk;$('daily').value=s.daily;
-try{localStorage.setItem('atlas',JSON.stringify(s))}catch(e){}}
-$('advisor').onclick=()=>{s.mode='advisor';s.stopped=false;paint()};
-$('auto').onclick=()=>{s.mode='auto';s.stopped=false;paint()};
-$('risky').onclick=()=>{s.mode='risky';s.stopped=false;paint()};
-$('stop').onclick=()=>{s.stopped=true;paint()};
-$('risk').onchange=e=>{s.risk=e.target.value;paint()};
-$('daily').onchange=e=>{s.daily=e.target.value;paint()};
-paint();
+  const box=document.getElementById('paper');
+  if(!d.paper||!d.paper.length){box.innerHTML='<p>No paper trades yet.</p>';return;}
+  box.innerHTML=d.paper.map(t=>{
+    const cls=t.status==='TARGET'?'win':t.status==='STOP'?'loss':'open';
+    const result=t.pips===null?'still open':(t.pips>0?'+':'')+t.pips+' pips';
+    return '<div class="trade"><b>'+t.side+'</b> · '+t.time+' UTC<br>'+
+      '<span class="small">Entry '+fmt(t.entry)+' · Stop '+fmt(t.stop)+' · Target '+fmt(t.target)+'</span><br>'+
+      '<b class="'+cls+'">'+t.status+'</b> <span class="small">'+result+'</span></div>';
+  }).join('');
+}).catch(e=>{
+  document.getElementById('details').textContent='Could not load data.json yet. Run ATLAS in GitHub Actions, then refresh.';
+});
 </script>
 </body>
 </html>
