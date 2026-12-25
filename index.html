@@ -9,29 +9,44 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 .wrap{max-width:760px;margin:0 auto;padding:20px 16px 48px}
-h1{font-size:26px;margin:8px 0 2px;letter-spacing:.5px}
-h1 .a{color:var(--acc)}
-.sub{color:var(--mut);margin:0 0 18px;font-size:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
+h1{font-size:26px;margin:8px 0 2px;letter-spacing:.5px;animation:fadeUp .6s ease both}
+h1 .a{color:var(--acc);display:inline-block;animation:spinSlow 9s linear infinite}
+.sub{color:var(--mut);margin:0 0 18px;font-size:14px;animation:fadeUp .6s .05s ease both}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0;animation:fadeUp .6s ease both}
+.card:nth-of-type(1){animation-delay:.10s}
+.card:nth-of-type(2){animation-delay:.18s}
+.card:nth-of-type(3){animation-delay:.26s}
+.card:nth-of-type(4){animation-delay:.34s}
+.card:nth-of-type(5){animation-delay:.42s}
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes spinSlow{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+@keyframes pulseGlow{0%,100%{box-shadow:0 0 0 0 rgba(63,185,80,.55)}50%{box-shadow:0 0 26px 6px rgba(63,185,80,.55)}}
+@keyframes breathe{0%,100%{opacity:.55}50%{opacity:1}}
+@keyframes blinkDot{0%,100%{opacity:1}50%{opacity:.15}}
 .big{font-size:34px;font-weight:700}
 .mut{color:var(--mut);font-size:14px}
 .row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px}
-.stat{background:#0d1117;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat{background:#0d1117;border:1px solid var(--line);border-radius:10px;padding:10px 12px;transition:transform .2s,border-color .2s}
+.stat:hover{transform:translateY(-3px);border-color:var(--acc)}
 .stat b{display:block;font-size:20px}
 .stat span{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
 .sig{font-size:22px;font-weight:700;padding:6px 0}
-.buy{color:var(--good)} .sell{color:var(--bad)} .wait{color:var(--mut)}
+.buy{color:var(--good)} .sell{color:var(--bad)}
+.wait{color:var(--mut);animation:breathe 2.6s ease-in-out infinite}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
 th{color:var(--mut);font-weight:600}
+tbody tr{animation:fadeUp .5s ease both}
 .scroll{overflow-x:auto}
 .tag{font-size:12px;padding:2px 8px;border-radius:20px;border:1px solid var(--line)}
 canvas{width:100%;height:140px;display:block}
 .note{font-size:13px;color:var(--mut)}
-#go{width:100%;padding:18px;font-size:22px;font-weight:800;letter-spacing:3px;border-radius:14px;cursor:pointer;background:#21262d;color:var(--mut);border:2px solid var(--line)}
-#go.on{background:var(--good);color:#04150a;border-color:var(--good)}
+#go{width:100%;padding:18px;font-size:22px;font-weight:800;letter-spacing:3px;border-radius:14px;cursor:pointer;background:#21262d;color:var(--mut);border:2px solid var(--line);transition:all .25s}
+#go:active{transform:scale(.98)}
+#go.on{background:var(--good);color:#04150a;border-color:var(--good);animation:pulseGlow 1.8s ease-in-out infinite}
 #gostate{text-align:center;margin-top:8px}
+.live-dot{color:var(--good);animation:blinkDot 1.4s infinite}
 </style>
 </head>
 <body>
@@ -87,7 +102,7 @@ var goBtn = document.getElementById('go');
 var goState = document.getElementById('gostate');
 function paintGo(){
   goBtn.classList.toggle('on', engaged);
-  goBtn.textContent = engaged ? 'ENGAGED ●' : 'ENGAGE';
+  goBtn.innerHTML = engaged ? 'ENGAGED <span class="live-dot">●</span>' : 'ENGAGE';
   goState.textContent = engaged ? 'Paper auto-trade: ON (paper only, no broker connected)' : 'Paper auto-trade: OFF';
 }
 goBtn.onclick = function(){
@@ -118,20 +133,29 @@ fetch('data.json?t=' + Date.now()).then(function(r){ return r.json(); }).then(fu
   document.getElementById('s-totalr').textContent = (s.total_r>0?'+':'') + s.total_r + 'R';
   document.getElementById('s-exp').textContent = s.expectancy_r==null?'–':(s.expectancy_r>0?'+':'') + s.expectancy_r + 'R';
   document.getElementById('s-wl').textContent = s.wins + ' / ' + s.losses;
-  document.getElementById('trades').innerHTML = d.paper.map(function(t){
-    return '<tr><td>' + t.time + '</td><td>' + t.symbol + '</td><td class="' + (t.side==='BUY'?'buy':'sell') + '">' + t.side + '</td>'
+  document.getElementById('trades').innerHTML = d.paper.map(function(t,i){
+    return '<tr style="animation-delay:' + (i*0.05) + 's"><td>' + t.time + '</td><td>' + t.symbol + '</td><td class="' + (t.side==='BUY'?'buy':'sell') + '">' + t.side + '</td>'
       + '<td>' + fmt(t.entry) + '</td><td>' + fmt(t.stop) + '</td><td>' + fmt(t.target) + '</td>'
       + '<td><span class="tag">' + t.status + '</span></td><td>' + (t.r==null?'–':(t.r>0?'+':'')+t.r) + '</td></tr>';
   }).join('') || '<tr><td colspan="8" class="mut">No trades yet</td></tr>';
   var c = document.getElementById('chart'), ctx = c.getContext('2d');
   var v = d.chart, lo = Math.min.apply(null, v), hi = Math.max.apply(null, v), pad = (hi-lo)*0.1 || 1;
-  ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 2; ctx.beginPath();
-  v.forEach(function(p,i){
-    var x = i/(v.length-1)*c.width;
-    var y = c.height - ((p-lo+pad)/(hi-lo+2*pad))*c.height;
-    if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
-  });
-  ctx.stroke();
+  var start = null;
+  function draw(ts){
+    if (!start) start = ts;
+    var p = Math.min((ts-start)/1100, 1);
+    var n = Math.max(2, Math.floor(v.length * p));
+    ctx.clearRect(0,0,c.width,c.height);
+    ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 2; ctx.beginPath();
+    for (var i=0;i<n;i++){
+      var x = i/(v.length-1)*c.width;
+      var y = c.height - ((v[i]-lo+pad)/(hi-lo+2*pad))*c.height;
+      if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+    }
+    ctx.stroke();
+    if (p < 1) requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
 }).catch(function(e){
   document.getElementById('signals').innerHTML = '<div class="sig sell">Load error: ' + e.message + '</div>';
 });
