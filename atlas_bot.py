@@ -8,6 +8,7 @@ PIP = 0.0001
 COST_PIPS = 2.0
 TARGET_GROSS = 6.0
 STOP_NET = 6.0
+MAX_HOLD = 12
 SESSION_START, SESSION_END = 7, 17
 
 def fetch():
@@ -95,14 +96,15 @@ def find_setups(c):
 def outcome(c, s):
     target = s["entry"] + s["side"] * TARGET_GROSS * PIP
     stop = s["entry"] - s["side"] * (STOP_NET - COST_PIPS) * PIP
-    for j in range(s["entry_i"], len(c)):
+    end = min(s["entry_i"] + MAX_HOLD, len(c))
+    for j in range(s["entry_i"], end):
         hit_t = c[j]["h"] >= target if s["side"] == 1 else c[j]["l"] <= target
         hit_s = c[j]["l"] <= stop if s["side"] == 1 else c[j]["h"] >= stop
         if hit_s:
             return 0
         if hit_t:
             return 1
-    return None
+    return 0 if end - s["entry_i"] >= MAX_HOLD else None
 
 def features(s):
     return [1.0, min(max(s["room"], 0), 20)/20, s["pullback_pct"]/100,
@@ -155,6 +157,7 @@ def bot3_predict(setups, weights):
 def run_trader(c, setups, conservative=False):
     trades, busy_until = [], -1
     daily = defaultdict(lambda: dict(losses=0, pips=0.0))
+    diag = dict(session_blocked=0, busy_blocked=0, daily_blocked=0, retest_missed=0)
     for s in setups:
         entry_i, entry = s["entry_i"], s["entry"]
         if conservative:
@@ -165,25 +168,36 @@ def run_trader(c, setups, conservative=False):
                 if s["side"] == -1 and c[j]["h"] >= entry - PIP and c[j]["c"] < entry:
                     entry_i, entry, ok = j+1, c[j+1]["o"], True; break
             if not ok:
+                diag["retest_missed"] += 1
                 continue
-        if entry_i <= busy_until or entry_i >= len(c):
+        if entry_i <= busy_until:
+            diag["busy_blocked"] += 1
+            continue
+        if entry_i >= len(c):
             continue
         t = c[entry_i]["t"]
         if not (SESSION_START <= t.hour < SESSION_END):
+            diag["session_blocked"] += 1
             continue
         day = daily[t.date()]
         if day["losses"] >= 3 or day["pips"] >= 12:
+            diag["daily_blocked"] += 1
             continue
-        y = outcome(c, dict(s, entry_i=entry_i, entry=entry))
-        net = 4.0 if y == 1 else -6.0 if y == 0 else None
         target = entry + s["side"] * TARGET_GROSS * PIP
         stop = entry - s["side"] * (STOP_NET - COST_PIPS) * PIP
-        exit_i = len(c) - 1
-        for j in range(entry_i, len(c)):
-            hit = (c[j]["h"] >= target or c[j]["l"] <= stop) if s["side"] == 1 else \
-                  (c[j]["l"] <= target or c[j]["h"] >= stop)
-            if hit:
-                exit_i = j; break
+        end = min(entry_i + MAX_HOLD, len(c))
+        result, net, exit_i = "OPEN", None, end - 1
+        for j in range(entry_i, end):
+            hit_t = c[j]["h"] >= target if s["side"] == 1 else c[j]["l"] <= target
+            hit_s = c[j]["l"] <= stop if s["side"] == 1 else c[j]["h"] >= stop
+            if hit_s:
+                result, net, exit_i = "LOSS", -STOP_NET, j; break
+            if hit_t:
+                result, net, exit_i = "WIN", TARGET_GROSS - COST_PIPS, j; break
+        if net is None and end - entry_i >= MAX_HOLD:
+            exit_i = end - 1
+            net = round(s["side"] * (c[exit_i]["c"] - entry) / PIP - COST_PIPS, 1)
+            result = "WIN" if net > 0 else "LOSS"
         busy_until = exit_i
         if net is not None:
             day["pips"] += net
@@ -192,9 +206,8 @@ def run_trader(c, setups, conservative=False):
         trades.append(dict(time=t.strftime("%Y-%m-%d %H:%M"),
                            side="BUY" if s["side"] == 1 else "SELL",
                            entry=round(entry, 5), score=s["score"],
-                           result="WIN" if y == 1 else "LOSS" if y == 0 else "OPEN",
-                           net_pips=net))
-    return trades
+                           result=result, net_pips=net))
+    return trades, diag
 
 def bot1_trader(c, setups):
     return run_trader(c, setups, conservative=False)
@@ -225,8 +238,8 @@ if __name__ == "__main__":
     setups, diag = find_setups(candles)
     weights, accuracy, samples, learn_note = bot4_train(candles, setups)
     setups = bot3_predict(setups, weights)
-    bot1 = bot1_trader(candles, setups)
-    bot2 = bot2_challenger(candles, setups)
+    bot1, diag1 = bot1_trader(candles, setups)
+    bot2, diag2 = bot2_challenger(candles, setups)
     s1, s2 = scoreboard(bot1), scoreboard(bot2)
     last = candles[-1]
     fresh = None
@@ -262,7 +275,7 @@ if __name__ == "__main__":
                 b.write(a.read())
     print(data["asof"], "candles:", len(candles), "diag:", diag,
           "setups:", len(setups), "labelled:", samples)
-    print("Bot1:", s1)
-    print("Bot2:", s2)
+    print("Bot1:", s1, "blocked:", diag1)
+    print("Bot2:", s2, "blocked:", diag2)
     print("Bot3 accuracy:", accuracy)
     print("Bot5:", bot5_state)
