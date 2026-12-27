@@ -9,8 +9,7 @@ COST_PIPS = 2.0
 TARGET_GROSS = 6.0
 STOP_NET = 6.0
 MAX_HOLD = 12
-SESSION_START, SESSION_END = 7, 17
-TIME_OFFSET_HOURS = 2  # feed timestamps run 2h ahead of UTC, proven by Friday close
+TIME_OFFSET_HOURS = 2
 
 def fetch():
     url = ("https://api.twelvedata.com/time_series?symbol=" + SYMBOL +
@@ -111,7 +110,7 @@ def outcome(c, s):
 
 def features(s):
     return [1.0, min(max(s["room"], 0), 20)/20, s["pullback_pct"]/100,
-            min(s["atr"], 10)/10, 1.0 if s["hour"] in (8, 9, 13, 14) else 0.0,
+            min(s["atr"], 10)/10, 1.0 if 7 <= s["hour"] < 17 else 0.0,
             min(s["leg_pips"], 40)/40]
 
 def sigmoid(z):
@@ -160,7 +159,7 @@ def bot3_predict(setups, weights):
 def run_trader(c, setups, conservative=False):
     trades, busy_until = [], -1
     daily = defaultdict(lambda: dict(losses=0, pips=0.0))
-    diag = dict(session_blocked=0, busy_blocked=0, daily_blocked=0, retest_missed=0)
+    diag = dict(busy_blocked=0, daily_blocked=0, retest_missed=0)
     for s in setups:
         entry_i, entry = s["entry_i"], s["entry"]
         if conservative:
@@ -179,9 +178,6 @@ def run_trader(c, setups, conservative=False):
         if entry_i >= len(c):
             continue
         t = c[entry_i]["t"]
-        if not (SESSION_START <= t.hour < SESSION_END):
-            diag["session_blocked"] += 1
-            continue
         day = daily[t.date()]
         if day["losses"] >= 3 or day["pips"] >= 12:
             diag["daily_blocked"] += 1
@@ -251,7 +247,7 @@ if __name__ == "__main__":
         fresh = dict(side="BUY" if x["side"] == 1 else "SELL", score=x["score"])
     bot5_state, bot5_note = bot5_executor(s1, fresh)
     bots = [
-        dict(name="Bot 1 · Trader", job="EUR/USD Surf, immediate pullback break",
+        dict(name="Bot 1 · Trader", job="EUR/USD Surf, immediate pullback break, all hours in training",
              state="PAPER", note="Main bot. Judged first.", **s1),
         dict(name="Bot 2 · Challenger", job="EUR/USD Surf, conservative retest entry",
              state="SHADOW", note="Must beat Bot 1 or be deleted.", **s2),
