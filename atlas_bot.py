@@ -1,4 +1,4 @@
-"""ATLAS v2: EUR/USD only, M5 HH/HL surfing, five bots, paper only."""
+"""ATLAS v2: EUR/USD only, HH/HL surfing, five bots, paper only."""
 import json, os, math, datetime as dt, urllib.request
 from collections import defaultdict
 
@@ -13,18 +13,20 @@ MIN_LEG_PIPS = 12.0
 BOT1_MIN_SCORE = 40
 TIME_OFFSET_HOURS = 2
 
-def fetch():
+def fetch(interval="5min"):
     url = ("https://api.twelvedata.com/time_series?symbol=" + SYMBOL +
-           "&interval=5min&outputsize=5000&timezone=UTC&apikey=" + os.environ["TWELVE_KEY"])
+           "&interval=" + interval + "&outputsize=5000&timezone=UTC&apikey=" +
+           os.environ["TWELVE_KEY"])
     with urllib.request.urlopen(url, timeout=60) as r:
         j = json.load(r)
     if "values" not in j:
         raise SystemExit("Data service said: " + str(j.get("message", j))[:300])
+    mins = 15 if interval == "15min" else 5
     rows, now = [], dt.datetime.now(UTC)
     for x in j["values"]:
         t = dt.datetime.strptime(x["datetime"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
         t = t - dt.timedelta(hours=TIME_OFFSET_HOURS)
-        if t + dt.timedelta(minutes=5) <= now and t.weekday() < 5:
+        if t + dt.timedelta(minutes=mins) <= now and t.weekday() < 5:
             rows.append(dict(t=t, o=float(x["open"]), h=float(x["high"]),
                              l=float(x["low"]), c=float(x["close"])))
     return sorted(rows, key=lambda x: x["t"])
@@ -74,7 +76,7 @@ def wick_features(c, pull_i, trigger_i, side):
     return round(max(rejection, 0), 1), round(max(opposing, 0), 1), \
            round(sum(wicks)/len(wicks), 1), round(close_pos, 2)
 
-def find_setups(c):
+def find_setups(c, min_leg=MIN_LEG_PIPS):
     sw, found = swings(c), []
     diag = dict(swings=len(sw), patterns=0, small_leg_rejected=0, triggers=0)
     for idx in range(3, len(sw)):
@@ -93,7 +95,7 @@ def find_setups(c):
         if side == 0:
             continue
         leg = abs(major["price"] - base["price"]) / PIP
-        if leg < MIN_LEG_PIPS:
+        if leg < min_leg:
             diag["small_leg_rejected"] += 1
             continue
         diag["patterns"] += 1
@@ -125,9 +127,9 @@ def find_setups(c):
             seen.add(s["entry_i"]); clean.append(s)
     return clean, diag
 
-def trade_net(c, s, target_gross, stop_net, max_hold=MAX_HOLD):
+def trade_net(c, s, target_gross, stop_net, max_hold=MAX_HOLD, cost=COST_PIPS):
     target = s["entry"] + s["side"] * target_gross * PIP
-    stop = s["entry"] - s["side"] * (stop_net - COST_PIPS) * PIP
+    stop = s["entry"] - s["side"] * (stop_net - cost) * PIP
     end = min(s["entry_i"] + max_hold, len(c))
     for j in range(s["entry_i"], end):
         hit_t = c[j]["h"] >= target if s["side"] == 1 else c[j]["l"] <= target
@@ -135,9 +137,9 @@ def trade_net(c, s, target_gross, stop_net, max_hold=MAX_HOLD):
         if hit_s:
             return -stop_net
         if hit_t:
-            return target_gross - COST_PIPS
+            return target_gross - cost
     if end - s["entry_i"] >= max_hold:
-        return round(s["side"] * (c[end-1]["c"] - s["entry"]) / PIP - COST_PIPS, 1)
+        return round(s["side"] * (c[end-1]["c"] - s["entry"]) / PIP - cost, 1)
     return None
 
 def outcome(c, s):
@@ -147,12 +149,12 @@ def outcome(c, s):
 def flipped(setups):
     return [dict(s, side=-s["side"]) for s in setups]
 
-def payoff_sweep(c, setups):
+def payoff_sweep(c, setups, cost=COST_PIPS):
     rows = []
-    for target in (4, 6, 8, 10, 12, 15):
-        for stop in (4, 6, 8, 10):
-            for hold in (12, 24):
-                nets = [trade_net(c, s, target, stop, hold) for s in setups]
+    for target in (4, 6, 8, 10, 12, 15, 20):
+        for stop in (4, 6, 8, 10, 12):
+            for hold in (12, 24, 48):
+                nets = [trade_net(c, s, target, stop, hold, cost) for s in setups]
                 nets = [n for n in nets if n is not None]
                 if not nets:
                     continue
@@ -163,22 +165,21 @@ def payoff_sweep(c, setups):
                                  expectancy=round(sum(nets)/len(nets), 2)))
     return sorted(rows, key=lambda x: x["expectancy"], reverse=True)
 
+def cost_sensitivity(c, setups):
+    out = []
+    for cost in (0.5, 1.0, 1.5, 2.0):
+        best = payoff_sweep(c, setups, cost=cost)[0]
+        out.append(dict(cost=cost, **best))
+    return out
+
 def subgroup_report(c, setups):
     groups = [
         ("all", setups),
         ("session_7_17", [s for s in setups if 7 <= s["hour"] < 17]),
         ("night", [s for s in setups if not (7 <= s["hour"] < 17)]),
         ("opposing_wick_lt1", [s for s in setups if s["opposing_wick"] < 1]),
-        ("opposing_wick_ge2", [s for s in setups if s["opposing_wick"] >= 2]),
         ("rejection_wick_ge2", [s for s in setups if s["rejection_wick"] >= 2]),
         ("leg_ge20", [s for s in setups if s["leg_pips"] >= 20]),
-        ("pullback_ge50", [s for s in setups if s["pullback_pct"] >= 50]),
-        ("pullback_lt35", [s for s in setups if s["pullback_pct"] < 35]),
-        ("atr_lt4", [s for s in setups if s["atr"] < 4]),
-        ("atr_ge5", [s for s in setups if s["atr"] >= 5]),
-        ("room_ge6", [s for s in setups if s["room"] >= 6]),
-        ("room_lt0", [s for s in setups if s["room"] < 0]),
-        ("avg_wick_lt3", [s for s in setups if s["avg_wick"] < 3]),
         ("score_ge45", [s for s in setups if s["score"] >= 45]),
     ]
     out = []
@@ -302,7 +303,7 @@ def bot5_executor(bot1_score, fresh_signal):
     return "TICKET READY", f"Demo order ticket: {fresh_signal['side']} EUR/USD. Broker not connected yet."
 
 if __name__ == "__main__":
-    candles = fetch()
+    candles = fetch("5min")
     setups, diag = find_setups(candles)
     weights, accuracy, samples, learn_note = bot4_train(candles, setups)
     setups = bot3_predict(setups, weights)
@@ -312,6 +313,12 @@ if __name__ == "__main__":
     sweep = payoff_sweep(candles, setups)
     fade_sweep = payoff_sweep(candles, flipped(setups))
     subgroups = subgroup_report(candles, setups)
+    costs = cost_sensitivity(candles, setups)
+    candles15 = fetch("15min")
+    setups15, diag15 = find_setups(candles15, min_leg=20.0)
+    sweep15 = payoff_sweep(candles15, setups15)
+    fade15 = payoff_sweep(candles15, flipped(setups15))
+    costs15 = cost_sensitivity(candles15, setups15)
     last = candles[-1]
     fresh = None
     if setups and setups[-1]["entry_i"] >= len(candles) - 3 and setups[-1]["score"] >= BOT1_MIN_SCORE:
@@ -319,15 +326,15 @@ if __name__ == "__main__":
         fresh = dict(side="BUY" if x["side"] == 1 else "SELL", score=x["score"])
     bot5_state, bot5_note = bot5_executor(s1, fresh)
     bots = [
-        dict(name="Bot 1 · Trader", job="EUR/USD surf ride, leg 12+, Bot 3 score 40+",
+        dict(name="Bot 1 · Trader", job="EUR/USD M5 surf ride, leg 12+, score 40+",
              state="PAPER", note="Main bot. Judged first.", **s1),
-        dict(name="Bot 2 · Challenger", job="FADE the surf, opposite direction",
+        dict(name="Bot 2 · Challenger", job="FADE the M5 surf, opposite direction",
              state="SHADOW", note="Tests if edge is opposite.", **s2),
         dict(name="Bot 3 · Prediction", job="Pattern recognizer with wick stability features",
              state="TRAINED" if accuracy is not None else "LEARNING",
              runs=samples, win_rate=accuracy, net_pips="–", expectancy="–",
              note="Win rate shown is prediction accuracy on unseen patterns."),
-        dict(name="Bot 4 · Learning", job="Trainer, payoff sweep, subgroup hunt",
+        dict(name="Bot 4 · Learning", job="Trainer, payoff, cost and M15 comparison",
              state="TRAINING", runs=samples, win_rate=None, net_pips="–", expectancy="–",
              note=learn_note),
         dict(name="Bot 5 · Auto-Trading", job="Executor only, no strategy of its own",
@@ -344,14 +351,17 @@ if __name__ == "__main__":
         if os.path.exists(name):
             with open(name) as a, open("site/" + name, "w") as b:
                 b.write(a.read())
-    print(data["asof"], "candles:", len(candles), "diag:", diag,
+    print(data["asof"], "M5 candles:", len(candles), "diag:", diag,
           "setups:", len(setups), "labelled:", samples)
     print("Bot1 ride:", s1, "blocked:", diag1)
     print("Bot2 fade:", s2, "blocked:", diag2)
     print("Bot3 accuracy:", accuracy)
-    print("Bot4:", learn_note)
-    print("Ride sweep best 3:", sweep[:3])
-    print("Fade sweep best 5:", fade_sweep[:5])
-    print("Subgroups best 10:", subgroups[:10])
-    print("Subgroups worst 5:", subgroups[-5:])
+    print("M5 ride sweep best 3:", sweep[:3])
+    print("M5 fade sweep best 3:", fade_sweep[:3])
+    print("M5 cost sensitivity:", costs)
+    print("Subgroups best 5:", subgroups[:5])
+    print("M15 candles:", len(candles15), "diag:", diag15, "setups:", len(setups15))
+    print("M15 ride sweep best 5:", sweep15[:5])
+    print("M15 fade sweep best 3:", fade15[:3])
+    print("M15 cost sensitivity:", costs15)
     print("Bot5:", bot5_state)
