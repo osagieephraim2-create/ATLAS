@@ -10,7 +10,7 @@ TARGET_GROSS = 6.0
 STOP_NET = 6.0
 MAX_HOLD = 12
 MIN_LEG_PIPS = 12.0
-BOT1_MIN_SCORE = 60
+BOT1_MIN_SCORE = 40
 TIME_OFFSET_HOURS = 2
 
 def fetch():
@@ -127,18 +127,40 @@ def find_setups(c):
     diag["rooms"] = rooms
     return clean, diag
 
-def outcome(c, s):
-    target = s["entry"] + s["side"] * TARGET_GROSS * PIP
-    stop = s["entry"] - s["side"] * (STOP_NET - COST_PIPS) * PIP
-    end = min(s["entry_i"] + MAX_HOLD, len(c))
+def trade_net(c, s, target_gross, stop_net, max_hold=MAX_HOLD):
+    target = s["entry"] + s["side"] * target_gross * PIP
+    stop = s["entry"] - s["side"] * (stop_net - COST_PIPS) * PIP
+    end = min(s["entry_i"] + max_hold, len(c))
     for j in range(s["entry_i"], end):
         hit_t = c[j]["h"] >= target if s["side"] == 1 else c[j]["l"] <= target
         hit_s = c[j]["l"] <= stop if s["side"] == 1 else c[j]["h"] >= stop
         if hit_s:
-            return 0
+            return -stop_net
         if hit_t:
-            return 1
-    return 0 if end - s["entry_i"] >= MAX_HOLD else None
+            return target_gross - COST_PIPS
+    if end - s["entry_i"] >= max_hold:
+        return round(s["side"] * (c[end-1]["c"] - s["entry"]) / PIP - COST_PIPS, 1)
+    return None
+
+def outcome(c, s):
+    net = trade_net(c, s, TARGET_GROSS, STOP_NET)
+    return None if net is None else (1 if net > 0 else 0)
+
+def payoff_sweep(c, setups):
+    rows = []
+    for target in (4, 6, 8, 10, 12, 15):
+        for stop in (4, 6, 8, 10):
+            for hold in (12, 24):
+                nets = [trade_net(c, s, target, stop, hold) for s in setups]
+                nets = [n for n in nets if n is not None]
+                if not nets:
+                    continue
+                wins = sum(1 for n in nets if n > 0)
+                rows.append(dict(target=target, stop=stop, hold=hold, runs=len(nets),
+                                 win_rate=round(100*wins/len(nets), 1),
+                                 net=round(sum(nets), 1),
+                                 expectancy=round(sum(nets)/len(nets), 2)))
+    return sorted(rows, key=lambda x: x["expectancy"], reverse=True)
 
 def features(s):
     return [1.0, min(max(s["room"], 0), 20)/20, s["pullback_pct"]/100,
@@ -180,13 +202,7 @@ def bot4_train(c, setups):
 def bot3_predict(setups, weights):
     for s in setups:
         if all(v == 0 for v in weights):
-            score = 50
-            score += 10 if s["room"] >= 6 else 0 if s["room"] >= 3 else -10
-            score += 8 if s["rejection_wick"] >= 2 else 0
-            score -= 8 if s["opposing_wick"] >= 2 else 0
-            score -= 8 if s["avg_wick"] >= 4 else 0
-            score += 5 if s["close_pos"] >= 0.75 else 0
-            s["score"] = max(5, min(92, score))
+            s["score"] = 50
         else:
             x = features(s)
             p = sigmoid(sum(wi*xi for wi, xi in zip(weights, x)))
@@ -222,21 +238,18 @@ def run_trader(c, setups, conservative=False, min_score=0):
         if day["losses"] >= 3 or day["pips"] >= 12:
             diag["daily_blocked"] += 1
             continue
+        probe = dict(s, entry_i=entry_i, entry=entry)
+        net = trade_net(c, probe, TARGET_GROSS, STOP_NET)
+        end = min(entry_i + MAX_HOLD, len(c))
+        exit_i = end - 1
         target = entry + s["side"] * TARGET_GROSS * PIP
         stop = entry - s["side"] * (STOP_NET - COST_PIPS) * PIP
-        end = min(entry_i + MAX_HOLD, len(c))
-        result, net, exit_i = "OPEN", None, end - 1
         for j in range(entry_i, end):
             hit_t = c[j]["h"] >= target if s["side"] == 1 else c[j]["l"] <= target
             hit_s = c[j]["l"] <= stop if s["side"] == 1 else c[j]["h"] >= stop
-            if hit_s:
-                result, net, exit_i = "LOSS", -STOP_NET, j; break
-            if hit_t:
-                result, net, exit_i = "WIN", TARGET_GROSS - COST_PIPS, j; break
-        if net is None and end - entry_i >= MAX_HOLD:
-            exit_i = end - 1
-            net = round(s["side"] * (c[exit_i]["c"] - entry) / PIP - COST_PIPS, 1)
-            result = "WIN" if net > 0 else "LOSS"
+            if hit_s or hit_t:
+                exit_i = j; break
+        result = "OPEN" if net is None else ("WIN" if net > 0 else "LOSS")
         busy_until = exit_i
         if net is not None:
             day["pips"] += net
@@ -280,6 +293,8 @@ if __name__ == "__main__":
     bot1, diag1 = bot1_trader(candles, setups)
     bot2, diag2 = bot2_challenger(candles, setups)
     s1, s2 = scoreboard(bot1), scoreboard(bot2)
+    sweep = payoff_sweep(candles, setups)
+    scores = sorted(s["score"] for s in setups)
     last = candles[-1]
     fresh = None
     if setups and setups[-1]["entry_i"] >= len(candles) - 3 and setups[-1]["score"] >= BOT1_MIN_SCORE:
@@ -287,7 +302,7 @@ if __name__ == "__main__":
         fresh = dict(side="BUY" if x["side"] == 1 else "SELL", score=x["score"])
     bot5_state, bot5_note = bot5_executor(s1, fresh)
     bots = [
-        dict(name="Bot 1 · Trader", job="EUR/USD surf, leg 12+ pips, Bot 3 score 60+ only",
+        dict(name="Bot 1 · Trader", job="EUR/USD surf, leg 12+ pips, Bot 3 score 40+",
              state="PAPER", note="Main bot. Judged first.", **s1),
         dict(name="Bot 2 · Challenger", job="EUR/USD surf, raw retest entry, no score filter",
              state="SHADOW", note="Must beat Bot 1 or be deleted.", **s2),
@@ -295,7 +310,7 @@ if __name__ == "__main__":
              state="TRAINED" if accuracy is not None else "LEARNING",
              runs=samples, win_rate=accuracy, net_pips="–", expectancy="–",
              note="Win rate shown is prediction accuracy on unseen patterns."),
-        dict(name="Bot 4 · Learning", job="Trainer for Bot 3, post-run analysis",
+        dict(name="Bot 4 · Learning", job="Trainer for Bot 3, payoff sweep, post-run analysis",
              state="TRAINING", runs=samples, win_rate=None, net_pips="–", expectancy="–",
              note=learn_note),
         dict(name="Bot 5 · Auto-Trading", job="Executor only, no strategy of its own",
@@ -314,8 +329,11 @@ if __name__ == "__main__":
                 b.write(a.read())
     print(data["asof"], "candles:", len(candles), "diag:", diag,
           "setups:", len(setups), "labelled:", samples)
+    print("Scores:", scores)
     print("Bot1:", s1, "blocked:", diag1)
     print("Bot2:", s2, "blocked:", diag2)
     print("Bot3 accuracy:", accuracy)
     print("Bot4:", learn_note)
+    print("Payoff sweep best 8:", sweep[:8])
+    print("Payoff sweep worst 3:", sweep[-3:])
     print("Bot5:", bot5_state)
