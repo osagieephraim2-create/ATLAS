@@ -10,6 +10,7 @@ TARGET_GROSS = 6.0
 STOP_NET = 6.0
 MAX_HOLD = 12
 SESSION_START, SESSION_END = 7, 17
+TIME_OFFSET_HOURS = 2  # feed timestamps run 2h ahead of UTC, proven by Friday close
 
 def fetch():
     url = ("https://api.twelvedata.com/time_series?symbol=" + SYMBOL +
@@ -21,6 +22,7 @@ def fetch():
     rows, now = [], dt.datetime.now(UTC)
     for x in j["values"]:
         t = dt.datetime.strptime(x["datetime"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
+        t = t - dt.timedelta(hours=TIME_OFFSET_HOURS)
         if t + dt.timedelta(minutes=5) <= now and t.weekday() < 5:
             rows.append(dict(t=t, o=float(x["open"]), h=float(x["high"]),
                              l=float(x["low"]), c=float(x["close"])))
@@ -91,6 +93,7 @@ def find_setups(c):
         if s["entry_i"] not in seen:
             seen.add(s["entry_i"]); clean.append(s)
     diag["rooms"] = rooms
+    diag["setup_hours"] = [s["hour"] for s in clean]
     return clean, diag
 
 def outcome(c, s):
