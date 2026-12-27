@@ -8,10 +8,9 @@ PIP = 0.0001
 COST_PIPS = 2.0
 TARGET_GROSS = 6.0
 STOP_NET = 6.0
-MIN_ROOM_PIPS = 8.0
+MIN_ROOM_PIPS = 6.0
 SESSION_START, SESSION_END = 7, 17
 
-# ---------- shared data ----------
 def fetch():
     url = ("https://api.twelvedata.com/time_series?symbol=" + SYMBOL +
            "&interval=5min&outputsize=5000&timezone=UTC&apikey=" + os.environ["TWELVE_KEY"])
@@ -28,13 +27,23 @@ def fetch():
     return sorted(rows, key=lambda x: x["t"])
 
 def swings(c):
-    out = []
+    raw = []
     for i in range(2, len(c) - 2):
         if c[i]["h"] > max(c[i-2]["h"], c[i-1]["h"], c[i+1]["h"], c[i+2]["h"]):
-            out.append(dict(i=i, known=i+2, kind="H", price=c[i]["h"]))
+            raw.append(dict(i=i, known=i+2, kind="H", price=c[i]["h"]))
         if c[i]["l"] < min(c[i-2]["l"], c[i-1]["l"], c[i+1]["l"], c[i+2]["l"]):
-            out.append(dict(i=i, known=i+2, kind="L", price=c[i]["l"]))
-    return sorted(out, key=lambda x: x["known"])
+            raw.append(dict(i=i, known=i+2, kind="L", price=c[i]["l"]))
+    raw.sort(key=lambda x: (x["i"], x["kind"]))
+    # Compress to alternating H-L-H-L, keeping the more extreme swing
+    clean = []
+    for s in raw:
+        if clean and clean[-1]["kind"] == s["kind"]:
+            if (s["kind"] == "H" and s["price"] > clean[-1]["price"]) or \
+               (s["kind"] == "L" and s["price"] < clean[-1]["price"]):
+                clean[-1] = s
+        else:
+            clean.append(s)
+    return clean
 
 def atr_pips(c, i, n=14):
     if i < n:
@@ -44,45 +53,53 @@ def atr_pips(c, i, n=14):
     return (sum(vals) / len(vals)) / PIP
 
 def find_setups(c):
-    """HH/HL and LL/LH pullback-break setups, with pattern features for Bot 3."""
     sw, found = swings(c), []
+    diag = dict(swings=len(sw), patterns=0, triggers=0, room_rejected=0)
     for idx in range(5, len(sw)):
-        a, b, minor, pull = sw[idx-3], sw[idx-2], sw[idx-1], sw[idx]
-        earlier = sw[:idx-3]
-        highs = [x for x in earlier if x["kind"] == "H"]
-        lows = [x for x in earlier if x["kind"] == "L"]
-        if not highs or not lows:
-            continue
+        # Six alternating swings. Long: L H L H L H is not used;
+        # long uses prev high/low, HH, HL, minor high, pullback low
+        s = sw[idx-5:idx+1]
+        kinds = "".join(x["kind"] for x in s)
         side = 0
-        if (a["kind"], b["kind"], minor["kind"], pull["kind"]) == ("H", "L", "H", "L"):
-            if a["price"] > highs[-1]["price"] and b["price"] > lows[-1]["price"] and pull["price"] > b["price"]:
-                side = 1
-        if (a["kind"], b["kind"], minor["kind"], pull["kind"]) == ("L", "H", "L", "H"):
-            if a["price"] < lows[-1]["price"] and b["price"] < highs[-1]["price"] and pull["price"] < b["price"]:
-                side = -1
+        if kinds == "LHLHLH":
+            # s: L0 H0 L1 H1(HH) L2(HL) H2(minor) -- need pullback after, handled next idx
+            continue
+        if kinds == "HLHLHL":
+            prev_h, prev_l, hh, hl, minor, pull = s
+            if hh["price"] > prev_h["price"] and hl["price"] > prev_l["price"] \
+               and minor["price"] < hh["price"] and pull["price"] > hl["price"]:
+                side, major, base = 1, hh, hl
+        elif kinds == "LHLHLH":
+            prev_l, prev_h, ll, lh, minor, pull = s
+            if ll["price"] < prev_l["price"] and lh["price"] < prev_h["price"] \
+               and minor["price"] > ll["price"] and pull["price"] < lh["price"]:
+                side, major, base = -1, ll, lh
         if side == 0:
             continue
-        for j in range(pull["known"], min(pull["known"]+12, len(c)-1)):
+        diag["patterns"] += 1
+        for j in range(pull["known"], min(pull["known"]+16, len(c)-1)):
             broke = c[j]["c"] > minor["price"] if side == 1 else c[j]["c"] < minor["price"]
             if not broke:
                 continue
+            diag["triggers"] += 1
             entry = c[j+1]["o"]
-            room = (a["price"] - entry) / PIP if side == 1 else (entry - a["price"]) / PIP
-            leg = max(abs(a["price"] - b["price"]) / PIP, 1)
-            pull_pct = abs(a["price"] - pull["price"]) / PIP / leg * 100
-            found.append(dict(
-                side=side, entry_i=j+1, entry=entry, room=round(room, 1),
-                pullback_pct=round(pull_pct, 1), atr=round(atr_pips(c, j), 2),
-                hour=c[j]["t"].hour, leg_pips=round(leg, 1), score=50))
+            room = (major["price"] - entry) / PIP if side == 1 else (entry - major["price"]) / PIP
+            if room < MIN_ROOM_PIPS:
+                diag["room_rejected"] += 1
+                break
+            leg = max(abs(major["price"] - base["price"]) / PIP, 1)
+            pull_pct = abs(major["price"] - pull["price"]) / PIP / leg * 100
+            found.append(dict(side=side, entry_i=j+1, entry=entry, room=round(room, 1),
+                              pullback_pct=round(pull_pct, 1), atr=round(atr_pips(c, j), 2),
+                              hour=c[j]["t"].hour, leg_pips=round(leg, 1), score=50))
             break
     seen, clean = set(), []
     for s in sorted(found, key=lambda x: x["entry_i"]):
-        if s["entry_i"] not in seen and s["room"] >= MIN_ROOM_PIPS:
+        if s["entry_i"] not in seen:
             seen.add(s["entry_i"]); clean.append(s)
-    return clean
+    return clean, diag
 
 def outcome(c, s):
-    """Label one setup: 1 if +6 hits before stop, 0 if stop first, None if open."""
     target = s["entry"] + s["side"] * TARGET_GROSS * PIP
     stop = s["entry"] - s["side"] * (STOP_NET - COST_PIPS) * PIP
     for j in range(s["entry_i"], len(c)):
@@ -94,17 +111,12 @@ def outcome(c, s):
             return 1
     return None
 
-# ---------- Bot 4: Learning / trainer ----------
 def features(s):
-    return [1.0,
-            min(s["room"], 20) / 20,
-            s["pullback_pct"] / 100,
-            min(s["atr"], 10) / 10,
-            1.0 if s["hour"] in (8, 9, 13, 14) else 0.0,
-            min(s["leg_pips"], 40) / 40]
+    return [1.0, min(s["room"], 20)/20, s["pullback_pct"]/100,
+            min(s["atr"], 10)/10, 1.0 if s["hour"] in (8, 9, 13, 14) else 0.0,
+            min(s["leg_pips"], 40)/40]
 
 def bot4_train(c, setups):
-    """Train Bot 3 on first 70% of labelled setups, test on last 30%. No lookahead in verdict."""
     labelled = [(s, outcome(c, s)) for s in setups]
     labelled = [(s, y) for s, y in labelled if y is not None]
     if len(labelled) < 40:
@@ -118,19 +130,14 @@ def bot4_train(c, setups):
             p = 1 / (1 + math.exp(-sum(wi*xi for wi, xi in zip(w, x))))
             for k in range(6):
                 w[k] += 0.05 * (y - p) * x[k]
-    correct = 0
-    for s, y in test:
-        x = features(s)
-        p = 1 / (1 + math.exp(-sum(wi*xi for wi, xi in zip(w, x))))
-        if (p >= 0.5) == (y == 1):
-            correct += 1
+    correct = sum(1 for s, y in test
+                  if (1/(1+math.exp(-sum(wi*xi for wi, xi in zip(w, features(s)))))) >= 0.5) == (y == 1))
     acc = round(100 * correct / len(test), 1) if test else None
     note = (f"Trained on {len(train)} patterns, tested on {len(test)} unseen. "
             f"Prediction accuracy {acc}%. Weights {[round(x,2) for x in w]}. "
             "Rule changes still need your approval.")
     return w, acc, len(labelled), note
 
-# ---------- Bot 3: Prediction / pattern recognizer ----------
 def bot3_predict(setups, weights):
     for s in setups:
         if all(v == 0 for v in weights):
@@ -145,7 +152,6 @@ def bot3_predict(setups, weights):
             s["score"] = round(max(5, min(95, p * 100)))
     return setups
 
-# ---------- Bot 1 and Bot 2: Trader and Challenger ----------
 def run_trader(c, setups, conservative=False):
     trades, busy_until = [], -1
     daily = defaultdict(lambda: dict(losses=0, pips=0.0))
@@ -170,12 +176,13 @@ def run_trader(c, setups, conservative=False):
             continue
         y = outcome(c, dict(s, entry_i=entry_i, entry=entry))
         net = 4.0 if y == 1 else -6.0 if y == 0 else None
-        # Find exit candle so bots never overlap trades
         target = entry + s["side"] * TARGET_GROSS * PIP
         stop = entry - s["side"] * (STOP_NET - COST_PIPS) * PIP
         exit_i = len(c) - 1
         for j in range(entry_i, len(c)):
-            if (c[j]["h"] >= target or c[j]["l"] <= stop) if s["side"] == 1 else (c[j]["l"] <= target or c[j]["h"] >= stop):
+            hit = (c[j]["h"] >= target or c[j]["l"] <= stop) if s["side"] == 1 else \
+                  (c[j]["l"] <= target or c[j]["h"] >= stop)
+            if hit:
                 exit_i = j; break
         busy_until = exit_i
         if net is not None:
@@ -204,7 +211,6 @@ def scoreboard(trades):
                 net_pips=net,
                 expectancy=round(net/len(closed), 2) if closed else None)
 
-# ---------- Bot 5: Auto-Trading executor ----------
 def bot5_executor(bot1_score, fresh_signal):
     passed = (bot1_score["runs"] >= 100 and (bot1_score["win_rate"] or 0) >= 65
               and (bot1_score["expectancy"] or 0) > 0.5)
@@ -216,21 +222,18 @@ def bot5_executor(bot1_score, fresh_signal):
 
 if __name__ == "__main__":
     candles = fetch()
-    setups = find_setups(candles)
-
-    weights, accuracy, samples, learn_note = bot4_train(candles, setups)   # Bot 4 trains
-    setups = bot3_predict(setups, weights)                                  # Bot 3 predicts
-    bot1 = bot1_trader(candles, setups)                                     # Bot 1 trades paper
-    bot2 = bot2_challenger(candles, setups)                                 # Bot 2 shadow
+    setups, diag = find_setups(candles)
+    weights, accuracy, samples, learn_note = bot4_train(candles, setups)
+    setups = bot3_predict(setups, weights)
+    bot1 = bot1_trader(candles, setups)
+    bot2 = bot2_challenger(candles, setups)
     s1, s2 = scoreboard(bot1), scoreboard(bot2)
-
     last = candles[-1]
     fresh = None
     if setups and setups[-1]["entry_i"] >= len(candles) - 3:
         x = setups[-1]
         fresh = dict(side="BUY" if x["side"] == 1 else "SELL", score=x["score"])
-    bot5_state, bot5_note = bot5_executor(s1, fresh)                        # Bot 5 executor
-
+    bot5_state, bot5_note = bot5_executor(s1, fresh)
     bots = [
         dict(name="Bot 1 · Trader", job="EUR/USD Surf, immediate pullback break",
              state="PAPER", note="Main bot. Judged first.", **s1),
@@ -257,7 +260,8 @@ if __name__ == "__main__":
         if os.path.exists(name):
             with open(name) as a, open("site/" + name, "w") as b:
                 b.write(a.read())
-    print(data["asof"], "setups:", len(setups), "labelled:", samples)
+    print(data["asof"], "candles:", len(candles), "diag:", diag,
+          "setups:", len(setups), "labelled:", samples)
     print("Bot1:", s1)
     print("Bot2:", s2)
     print("Bot3 accuracy:", accuracy)
