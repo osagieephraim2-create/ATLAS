@@ -52,25 +52,44 @@ def atr_pips(c, i, n=14):
                 abs(c[k]["l"]-c[k-1]["c"])) for k in range(i-n+1, i+1)]
     return (sum(vals) / len(vals)) / PIP
 
+def wick_features(c, pull_i, trigger_i, side):
+    """Wicks as stability evidence. All values in pips except close_pos 0..1."""
+    p, t = c[pull_i], c[trigger_i]
+    if side == 1:
+        rejection = (min(p["o"], p["c"]) - p["l"]) / PIP
+        opposing = (t["h"] - max(t["o"], t["c"])) / PIP
+    else:
+        rejection = (p["h"] - max(p["o"], p["c"])) / PIP
+        opposing = (min(t["o"], t["c"]) - t["l"]) / PIP
+    wicks = []
+    for k in range(max(0, trigger_i-4), trigger_i+1):
+        x = c[k]
+        wicks.append(((x["h"] - max(x["o"], x["c"])) +
+                      (min(x["o"], x["c"]) - x["l"])) / PIP)
+    rng = max(t["h"] - t["l"], PIP)
+    close_pos = (t["c"] - t["l"]) / rng
+    if side == -1:
+        close_pos = 1 - close_pos
+    return round(max(rejection, 0), 1), round(max(opposing, 0), 1), \
+           round(sum(wicks)/len(wicks), 1), round(close_pos, 2)
+
 def find_setups(c):
-    """Entry at pullback bounce, not breakout. Surf toward and through major HH/LL."""
+    """True surf: HH then HL, bounce entry. LL then LH, bounce entry."""
     sw, found, rooms = swings(c), [], []
     diag = dict(swings=len(sw), patterns=0, triggers=0)
-    for idx in range(5, len(sw)):
-        s = sw[idx-5:idx+1]
+    for idx in range(3, len(sw)):
+        s = sw[idx-3:idx+1]
         kinds = "".join(x["kind"] for x in s)
         side = 0
-        major = base = minor = pull = None
-        if kinds == "HLHLHL":
-            prev_h, prev_l, hh, hl, minor, pull = s
-            if hh["price"] > prev_h["price"] and hl["price"] > prev_l["price"] \
-               and minor["price"] < hh["price"] and pull["price"] > hl["price"]:
-                side, major, base = 1, hh, hl
-        elif kinds == "LHLHLH":
-            prev_l, prev_h, ll, lh, minor, pull = s
-            if ll["price"] < prev_l["price"] and lh["price"] < prev_h["price"] \
-               and minor["price"] > ll["price"] and pull["price"] < lh["price"]:
-                side, major, base = -1, ll, lh
+        major = base = pull = None
+        if kinds == "HLHL":
+            prev_h, prev_l, hh, hl = s
+            if hh["price"] > prev_h["price"] and hl["price"] > prev_l["price"]:
+                side, major, base, pull = 1, hh, prev_l, hl
+        elif kinds == "LHLH":
+            prev_l, prev_h, ll, lh = s
+            if ll["price"] < prev_l["price"] and lh["price"] < prev_h["price"]:
+                side, major, base, pull = -1, ll, prev_h, lh
         if side == 0:
             continue
         diag["patterns"] += 1
@@ -91,9 +110,12 @@ def find_setups(c):
             rooms.append(round(room, 1))
             leg = max(abs(major["price"] - base["price"]) / PIP, 1)
             pull_pct = abs(major["price"] - pull["price"]) / PIP / leg * 100
+            rej, opp, avg_wick, close_pos = wick_features(c, pull["i"], j, side)
             found.append(dict(side=side, entry_i=j+1, entry=entry, room=round(room, 1),
                               pullback_pct=round(pull_pct, 1), atr=round(atr_pips(c, j), 2),
-                              hour=c[j]["t"].hour, leg_pips=round(leg, 1), score=50))
+                              hour=c[j]["t"].hour, leg_pips=round(leg, 1),
+                              rejection_wick=rej, opposing_wick=opp,
+                              avg_wick=avg_wick, close_pos=close_pos, score=50))
             break
     seen, clean = set(), []
     for s in sorted(found, key=lambda x: x["entry_i"]):
@@ -119,7 +141,9 @@ def outcome(c, s):
 def features(s):
     return [1.0, min(max(s["room"], 0), 20)/20, s["pullback_pct"]/100,
             min(s["atr"], 10)/10, 1.0 if 7 <= s["hour"] < 17 else 0.0,
-            min(s["leg_pips"], 40)/40]
+            min(s["leg_pips"], 40)/40, min(s["rejection_wick"], 6)/6,
+            min(s["opposing_wick"], 6)/6, min(s["avg_wick"], 8)/8,
+            s["close_pos"]]
 
 def sigmoid(z):
     return 1 / (1 + math.exp(-z))
@@ -128,15 +152,15 @@ def bot4_train(c, setups):
     labelled = [(s, outcome(c, s)) for s in setups]
     labelled = [(s, y) for s, y in labelled if y is not None]
     if len(labelled) < 40:
-        return [0.0]*6, None, len(labelled), "Collecting labelled patterns. Training starts at 40 samples."
+        return [0.0]*10, None, len(labelled), "Collecting labelled patterns. Training starts at 40 samples."
     split = int(len(labelled) * 0.7)
     train, test = labelled[:split], labelled[split:]
-    w = [0.0]*6
+    w = [0.0]*10
     for _ in range(300):
         for s, y in train:
             x = features(s)
             p = sigmoid(sum(wi*xi for wi, xi in zip(w, x)))
-            for k in range(6):
+            for k in range(10):
                 w[k] += 0.05 * (y - p) * x[k]
     correct = 0
     for s, y in test:
@@ -155,8 +179,10 @@ def bot3_predict(setups, weights):
         if all(v == 0 for v in weights):
             score = 50
             score += 10 if s["room"] >= 6 else 0 if s["room"] >= 3 else -10
-            score += 10 if 25 <= s["pullback_pct"] <= 60 else -10 if s["pullback_pct"] > 75 else 0
-            score += 8 if 3 <= s["atr"] <= 7 else -12 if s["atr"] < 2.5 else -5
+            score += 8 if s["rejection_wick"] >= 2 else 0
+            score -= 8 if s["opposing_wick"] >= 2 else 0
+            score -= 8 if s["avg_wick"] >= 4 else 0
+            score += 5 if s["close_pos"] >= 0.75 else 0
             s["score"] = max(5, min(92, score))
         else:
             x = features(s)
@@ -255,11 +281,11 @@ if __name__ == "__main__":
         fresh = dict(side="BUY" if x["side"] == 1 else "SELL", score=x["score"])
     bot5_state, bot5_note = bot5_executor(s1, fresh)
     bots = [
-        dict(name="Bot 1 · Trader", job="EUR/USD Surf, pullback bounce entry, all hours in training",
+        dict(name="Bot 1 · Trader", job="EUR/USD true surf HH/HL bounce, wick features on",
              state="PAPER", note="Main bot. Judged first.", **s1),
         dict(name="Bot 2 · Challenger", job="EUR/USD Surf, conservative retest entry",
              state="SHADOW", note="Must beat Bot 1 or be deleted.", **s2),
-        dict(name="Bot 3 · Prediction", job="Pattern recognizer, scores every setup",
+        dict(name="Bot 3 · Prediction", job="Pattern recognizer with wick stability features",
              state="TRAINED" if accuracy is not None else "LEARNING",
              runs=samples, win_rate=accuracy, net_pips="–", expectancy="–",
              note="Win rate shown is prediction accuracy on unseen patterns."),
