@@ -3,275 +3,94 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ATLAS — Breakout Advisor (Paper)</title>
+<title>ATLAS — EUR/USD Surf</title>
 <style>
-:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--ink:#e6edf3;--mut:#8b949e;--acc:#58a6ff;--good:#3fb950;--bad:#f85149;--amber:#d29922;--purp:#a371f7}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-.wrap{max-width:760px;margin:0 auto;padding:20px 16px 48px}
-h1{font-size:26px;margin:8px 0 2px;letter-spacing:.5px;animation:fadeUp .6s ease both}
-h1 .a{color:var(--purp);display:inline-block;animation:spinSlow 9s linear infinite}
-.sub{color:var(--mut);margin:0 0 18px;font-size:14px;animation:fadeUp .6s .05s ease both}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0;animation:fadeUp .6s ease both}
-.card:nth-of-type(1){animation-delay:.10s}.card:nth-of-type(2){animation-delay:.18s}
-.card:nth-of-type(3){animation-delay:.26s}.card:nth-of-type(4){animation-delay:.34s}
-.card:nth-of-type(5){animation-delay:.42s}.card:nth-of-type(6){animation-delay:.50s}
-@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-@keyframes spinSlow{from{transform:rotate(0)}to{transform:rotate(360deg)}}
-@keyframes pulseGlow{0%,100%{box-shadow:0 0 0 0 rgba(163,113,247,.55)}50%{box-shadow:0 0 28px 7px rgba(163,113,247,.6)}}
-@keyframes lightningRun{0%{background-position:200% 50%}100%{background-position:-200% 50%}}
-@keyframes lightningFlicker{0%,100%{filter:drop-shadow(0 0 2px rgba(248,81,73,.35))}7%{filter:drop-shadow(0 0 12px rgba(248,81,73,.95))}12%{filter:drop-shadow(0 0 3px rgba(248,81,73,.4))}18%{filter:drop-shadow(0 0 16px rgba(255,120,90,1))}26%,72%{filter:drop-shadow(0 0 6px rgba(248,81,73,.55))}}
-@keyframes blinkDot{0%,100%{opacity:1}50%{opacity:.1}}
-@keyframes toastIn{from{opacity:0;transform:translateY(-16px) scale(.96)}to{opacity:1;transform:none}}
-.big{font-size:34px;font-weight:700}
-.mut{color:var(--mut);font-size:14px}
-.row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--ink:#e6edf3;--mut:#8b949e;--good:#3fb950;--bad:#f85149;--purp:#a371f7}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:20px 16px 48px}h1{margin:8px 0 2px}.sub,.mut{color:var(--mut);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px}
-.stat{background:#0d1117;border:1px solid var(--line);border-radius:10px;padding:10px 12px;transition:transform .2s,border-color .2s}
-.stat:hover{transform:translateY(-3px);border-color:var(--purp)}
-.stat b{display:block;font-size:20px}
-.stat span{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
-.sig{font-size:22px;font-weight:700;padding:6px 0}
-.buy{color:var(--good)} .sell{color:var(--bad)}
-.wait{font-size:40px;font-weight:900;letter-spacing:6px;line-height:1.15;
-background:linear-gradient(105deg,#7a1410 0%,#f85149 32%,#ffd7a8 47%,#ffffff 50%,#ffd7a8 53%,#f85149 68%,#7a1410 100%);
-background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;
-animation:lightningRun 2.2s linear infinite,lightningFlicker 2.8s ease-in-out infinite}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
-th{color:var(--mut);font-weight:600}
-tbody tr{animation:fadeUp .5s ease both}
-.scroll{overflow-x:auto}
-.tag{font-size:12px;padding:2px 8px;border-radius:20px;border:1px solid var(--line)}
-canvas{width:100%;display:block}
-#chart{height:180px} #equity{height:120px}
-.note{font-size:13px;color:var(--mut)}
-#go{width:100%;padding:18px;font-size:22px;font-weight:800;letter-spacing:3px;border-radius:14px;cursor:pointer;background:#21262d;color:var(--mut);border:2px solid var(--line);transition:all .25s}
-#go:active{transform:scale(.98)}
-#go.on{background:linear-gradient(135deg,#8957e5,#bc8cff);color:#160b2e;border-color:#bc8cff;animation:pulseGlow 2.3s ease-in-out infinite}
-#gostate{text-align:center;margin-top:8px}
-.live-dot{color:#fff;animation:blinkDot 1.1s .7s infinite}
-.purp{color:var(--purp);font-weight:700}
-.bar{height:8px;background:#21262d;border-radius:6px;overflow:hidden;margin-top:8px}
-.bar i{display:block;height:100%;background:linear-gradient(90deg,#8957e5,#bc8cff);width:0;transition:width 1s ease}
-#toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,#8957e5,#bc8cff);color:#160b2e;font-weight:800;letter-spacing:1px;padding:14px 22px;border-radius:14px;box-shadow:0 10px 34px rgba(163,113,247,.55);display:none;z-index:99;text-align:center}
-#toast.show{display:block;animation:toastIn .35s ease both}
-#toast small{display:block;font-weight:600;letter-spacing:0}
+.stat{background:#0d1117;border:1px solid var(--line);border-radius:10px;padding:10px}.stat b{display:block;font-size:20px}
+.stat span{color:var(--mut);font-size:12px;text-transform:uppercase}.buy{color:var(--good)}.sell{color:var(--bad)}
+#go{width:100%;padding:18px;font-size:22px;font-weight:800;letter-spacing:3px;border-radius:14px;cursor:pointer;background:#21262d;color:var(--mut);border:2px solid var(--line)}
+#go.on{background:linear-gradient(135deg,#8957e5,#bc8cff);color:#160b2e;border-color:#bc8cff}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.scroll{overflow-x:auto}.wait{font-size:34px;font-weight:900;letter-spacing:5px;color:var(--bad)}
 </style>
 </head>
 <body>
-<div id="toast">◈ ATLAS ENGAGED<small>Paper auto-trade ON · Stage 2 forward test</small></div>
 <div class="wrap">
-<h1><span class="a">◈</span> ATLAS</h1>
-<p class="sub">168h trend breakout · 4R target · 8 markets · paper trading, no real money</p>
+<h1>◈ ATLAS</h1>
+<p class="sub">EUR/USD only · M5 HH/HL surfing · +4 pips net target · paper only</p>
 
 <div class="card">
 <button id="go">ENGAGE</button>
-<div id="gostate" class="mut"></div>
+<div id="gostate" class="mut" style="text-align:center;margin-top:8px"></div>
 </div>
 
 <div class="card">
-<div class="row"><div><div class="mut">EUR/USD (reference)</div><div class="big" id="price">…</div></div>
-<div style="text-align:right"><div class="mut">Updated (UTC)</div><div id="asof">…</div><div id="stale" class="mut"></div></div></div>
-<canvas id="chart" width="700" height="180"></canvas>
-<div class="mut">Last 72 hourly candles</div>
+<div class="mut">EUR/USD reference</div>
+<div style="font-size:34px;font-weight:700" id="price">…</div>
+<div class="mut">Updated UTC: <span id="asof">…</span> <span id="stale"></span></div>
+<div id="signal" style="margin-top:12px"></div>
 </div>
 
-<div class="card">
-<div class="mut">Fresh signals this hour</div>
-<div id="signals"><div class="sig wait">WAIT</div><div class="mut">Loading…</div></div>
-</div>
+<div id="bots"></div>
 
 <div class="card">
-<div class="mut"><span class="purp">● LIVE</span> forward test scoreboard <span id="live-since"></span></div>
-<div class="grid">
-<div class="stat"><b id="l-closed">–</b><span>Closed / 30 goal</span></div>
-<div class="stat"><b id="l-open">–</b><span>Open now</span></div>
-<div class="stat"><b id="l-winrate">–</b><span>Win rate</span></div>
-<div class="stat"><b id="l-totalr">–</b><span>Live total R</span></div>
-<div class="stat"><b id="l-exp">–</b><span>Expectancy / trade</span></div>
-<div class="stat"><b id="l-wl">–</b><span>Wins / Losses</span></div>
-</div>
-<div class="bar"><i id="l-bar"></i></div>
-<p class="note" id="l-verdict">Collecting evidence…</p>
-</div>
-
-<div class="card">
-<div class="mut">Backtest (recent past, before the live start)</div>
-<div class="grid">
-<div class="stat"><b id="s-closed">–</b><span>Closed trades</span></div>
-<div class="stat"><b id="s-winrate">–</b><span>Win rate</span></div>
-<div class="stat"><b>about 21%</b><span>Breakeven needed</span></div>
-<div class="stat"><b id="s-totalr">–</b><span>Total R</span></div>
-<div class="stat"><b id="s-exp">–</b><span>Expectancy / trade</span></div>
-<div class="stat"><b id="s-dd">–</b><span>Max drawdown</span></div>
-</div>
-<canvas id="equity" width="700" height="120"></canvas>
-<div class="mut">Equity curve, cumulative R per closed trade</div>
-<p class="note">R = risk per trade. Risk $10 per trade, +1R = +$10, −1R = −$10, target hit = +$40. Expect to lose about 3 of 4 trades; winners pay for losers.</p>
-</div>
-
-<div class="card">
-<div class="mut" style="margin-bottom:8px">Live paper trades (saved)</div>
+<h3>Recent Bot 1 runs</h3>
 <div class="scroll"><table>
-<thead><tr><th>Time (UTC)</th><th>Market</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Status</th><th>R</th></tr></thead>
-<tbody id="trades"><tr><td colspan="8" class="mut">Loading…</td></tr></tbody>
+<thead><tr><th>Time UTC</th><th>Side</th><th>Entry</th><th>Score</th><th>Result</th><th>Net pips</th></tr></thead>
+<tbody id="trades"></tbody>
 </table></div>
+<p class="mut">Bot 5 auto-trading is locked until Bot 1 passes: 100 runs, 65%+ winrate, expectancy above +0.5 pip/run.</p>
 </div>
-
-<p class="note">Demo advisor for learning. Not financial advice. Signals update hourly after each candle closes.</p>
 </div>
 
 <script>
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(function(e){});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});
+var engaged = localStorage.getItem('atlas_go') === '1';
+var go = document.getElementById('go'), gostate = document.getElementById('gostate');
+function paint(){
+  go.classList.toggle('on', engaged);
+  go.textContent = engaged ? 'ENGAGED ●' : 'ENGAGE';
+  gostate.textContent = engaged ? 'Paper bots ON · Bot 5 auto-trading still LOCKED' : 'Paper bots OFF';
 }
-function phoneNotify(title, body){
-  try {
-    if (!('Notification' in window)) return;
-    function show(){
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.ready.then(function(reg){
-          reg.showNotification(title, { body: body, vibrate: [60,40,120], tag: 'atlas-engage' });
-        }).catch(function(){});
-      }
-    }
-    if (Notification.permission === 'granted') show();
-    else if (Notification.permission !== 'denied') {
-      Notification.requestPermission().then(function(p){ if (p === 'granted') show(); });
-    }
-  } catch(e) {}
-}
-var engaged = false;
-try { engaged = localStorage.getItem('atlas_go') === '1'; } catch(e) {}
-var goBtn = document.getElementById('go');
-var goState = document.getElementById('gostate');
-var toast = document.getElementById('toast');
-function paintGo(){
-  goBtn.classList.toggle('on', engaged);
-  goBtn.innerHTML = engaged ? 'ENGAGED <span class="live-dot">●</span>' : 'ENGAGE';
-  goState.textContent = engaged ? 'Screen switch only. The bot records paper trades either way.' : 'Screen switch only. The bot records paper trades either way.';
-}
-function notifyEngaged(){
-  toast.innerHTML = '◈ ATLAS ENGAGED<small>Paper only · no broker connected</small>';
-  toast.classList.add('show');
-  setTimeout(function(){ toast.classList.remove('show'); }, 3400);
-  if (navigator.vibrate) navigator.vibrate([60,40,120]);
-  phoneNotify('◈ ATLAS ENGAGED', 'Paper only. No broker connected.');
-}
-function notifyDisengaged(){
-  toast.innerHTML = '◈ ATLAS STANDING DOWN<small>The bot keeps recording paper trades</small>';
-  toast.classList.add('show');
-  setTimeout(function(){ toast.classList.remove('show'); }, 2600);
-  if (navigator.vibrate) navigator.vibrate(60);
-  phoneNotify('◈ ATLAS STANDING DOWN', 'The bot keeps recording paper trades.');
-}
-goBtn.onclick = function(){
-  if (!engaged && !confirm('Turn on ENGAGE? It is a screen switch only. No real money is involved.')) return;
+go.onclick = function(){
   engaged = !engaged;
-  try { localStorage.setItem('atlas_go', engaged ? '1' : '0'); } catch(e) {}
-  paintGo();
-  if (engaged) notifyEngaged(); else notifyDisengaged();
+  localStorage.setItem('atlas_go', engaged ? '1' : '0');
+  paint();
+  if (engaged && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
 };
-paintGo();
+paint();
 
-function fmt(x){ return x==null ? '–' : (Math.abs(x)>=100 ? x.toFixed(2) : x.toFixed(5).replace(/0+$/,'').replace(/\.$/,'')); }
-function signed(x){ return x==null ? '–' : (x>0?'+':'') + x; }
+function esc(x){ return String(x == null ? '–' : x); }
 fetch('data.json?t=' + Date.now()).then(function(r){ return r.json(); }).then(function(d){
-  document.getElementById('price').textContent = fmt(d.price);
+  document.getElementById('price').textContent = d.price.toFixed(5);
   document.getElementById('asof').textContent = d.asof;
-  var old = Date.now() - Date.parse(d.asof.replace(' ','T') + 'Z') > 2*3600*1000;
-  if (old) d.signals = [];
-  var warn = [];
-  if (old) warn.push('⚠ OLD DATA (market closed, or the bot stopped)');
-  if (d.missing && d.missing.length) warn.push('⚠ No data: ' + d.missing.join(', '));
-  document.getElementById('stale').textContent = warn.join(' ');
-  var sigBox = document.getElementById('signals');
-  if (d.signals && d.signals.length){
-    sigBox.innerHTML = d.signals.map(function(s){
-      return '<div class="sig ' + (s.side==='BUY'?'buy':'sell') + '">' + s.side + ' ' + s.symbol + '</div>'
-        + '<div class="mut">Entry ' + fmt(s.entry) + ' · Stop ' + fmt(s.stop) + ' · Target ' + fmt(s.target) + '</div>';
-    }).join('<hr style="border-color:#30363d">');
-  } else {
-    sigBox.innerHTML = '<div class="sig wait">WAIT</div>'
-      + '<div class="mut">' + (old ? 'No signals while the data is old.' : 'No new paper trade. ATLAS looks for a 168h high or low break.') + '</div>';
-  }
-  var L = d.live;
-  document.getElementById('live-since').textContent = '(since ' + d.live_start.slice(0,10) + ')';
-  document.getElementById('l-closed').textContent = L.closed;
-  document.getElementById('l-open').textContent = L.open;
-  document.getElementById('l-winrate').textContent = L.win_rate==null?'–':L.win_rate+'%';
-  document.getElementById('l-totalr').textContent = signed(L.total_r) + 'R';
-  document.getElementById('l-exp').textContent = L.expectancy_r==null?'–':signed(L.expectancy_r) + 'R';
-  document.getElementById('l-wl').textContent = L.wins + ' / ' + L.losses;
-  document.getElementById('l-bar').style.width = Math.min(L.closed/30*100,100) + '%';
-  document.getElementById('l-verdict').textContent = L.closed < 30
-    ? 'Stage 2 progress: ' + L.closed + '/30 live trades. No verdict yet, sample too small.'
-    : (L.expectancy_r > 0 ? '30+ live trades, expectancy positive. Stage 2 PASSED, broker demo next.'
-                          : '30+ live trades, expectancy not positive. Strategy fails forward test, back to research.');
-  var s = d.score;
-  document.getElementById('s-closed').textContent = s.closed;
-  document.getElementById('s-winrate').textContent = s.win_rate==null?'–':s.win_rate+'%';
-  document.getElementById('s-totalr').textContent = signed(s.total_r) + 'R';
-  document.getElementById('s-exp').textContent = signed(s.expectancy_r) + 'R';
-  document.getElementById('s-dd').textContent = '-' + s.max_dd_r + 'R';
-  document.getElementById('trades').innerHTML = d.paper.map(function(t,i){
-    return '<tr style="animation-delay:' + (i*0.05) + 's"><td>' + t.time + '</td><td>' + t.symbol + '</td><td class="' + (t.side==='BUY'?'buy':'sell') + '">' + t.side + '</td>'
-      + '<td>' + fmt(t.entry) + '</td><td>' + fmt(t.stop) + '</td><td>' + fmt(t.target) + '</td>'
-      + '<td><span class="tag">' + t.status + '</span></td><td>' + (t.r==null?'–':signed(t.r)) + '</td></tr>';
-  }).join('') || '<tr><td colspan="8" class="mut">No trades yet</td></tr>';
+  document.getElementById('stale').textContent = d.stale ? '⚠ stale data' : '';
+  document.getElementById('signal').innerHTML = d.signal
+    ? '<b class="' + (d.signal.side === 'BUY' ? 'buy' : 'sell') + '">' + d.signal.side + ' EUR/USD</b> · Prediction score ' + d.signal.score + '%'
+    : '<div class="wait">WAIT</div><div class="mut">No clean HH/HL or LL/LH surf setup right now.</div>';
 
-  var c = document.getElementById('chart'), ctx = c.getContext('2d');
-  var candles = d.candles || d.chart.map(function(p){ return [p,p,p,p]; });
-  var lo = Math.min.apply(null, candles.map(function(k){return k[2];}));
-  var hi = Math.max.apply(null, candles.map(function(k){return k[1];}));
-  var pad = (hi-lo)*0.08 || 1;
-  function Y(p){ return c.height - ((p-lo+pad)/(hi-lo+2*pad))*c.height; }
-  var slot = c.width / candles.length;
-  var start = null;
-  function draw(ts){
-    if (!start) start = ts;
-    var p = Math.min((ts-start)/1200, 1);
-    var n = Math.max(1, Math.floor(candles.length * p));
-    ctx.clearRect(0,0,c.width,c.height);
-    for (var i=0;i<n;i++){
-      var k = candles[i], up = k[3] >= k[0];
-      var col = up ? '#3fb950' : '#f85149';
-      var x = i*slot + slot/2;
-      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x, Y(k[1])); ctx.lineTo(x, Y(k[2])); ctx.stroke();
-      var top = Y(Math.max(k[0],k[3])), bot = Y(Math.min(k[0],k[3]));
-      ctx.fillRect(x-slot*0.32, top, slot*0.64, Math.max(bot-top,1.5));
-    }
-    if (p < 1) requestAnimationFrame(draw);
-  }
-  requestAnimationFrame(draw);
+  document.getElementById('bots').innerHTML = d.bots.map(function(b){
+    return '<div class="card"><h3>' + b.name + '</h3><div class="mut">' + b.job + '</div>' +
+      '<div class="grid">' +
+      '<div class="stat"><b>' + esc(b.state) + '</b><span>State</span></div>' +
+      '<div class="stat"><b>' + esc(b.runs) + '</b><span>Runs / samples</span></div>' +
+      '<div class="stat"><b>' + (b.win_rate == null ? '–' : b.win_rate + '%') + '</b><span>Win rate</span></div>' +
+      '<div class="stat"><b>' + esc(b.net_pips) + '</b><span>Net pips</span></div>' +
+      '<div class="stat"><b>' + esc(b.expectancy) + '</b><span>Expectancy</span></div>' +
+      '</div><p class="mut">' + b.note + '</p></div>';
+  }).join('');
 
-  var ec = document.getElementById('equity'), ex = ec.getContext('2d');
-  var eq = s.equity, elo = Math.min.apply(null, eq.concat([0])), ehi = Math.max.apply(null, eq.concat([0]));
-  var epad = (ehi-elo)*0.1 || 1;
-  function EY(p){ return ec.height - ((p-elo+epad)/(ehi-elo+2*epad))*ec.height; }
-  var estart = null;
-  function edraw(ts){
-    if (!estart) estart = ts;
-    var p = Math.min((ts-estart)/1400, 1);
-    var n = Math.max(2, Math.floor(eq.length * p));
-    ex.clearRect(0,0,ec.width,ec.height);
-    ex.strokeStyle = '#30363d'; ex.lineWidth = 1;
-    ex.beginPath(); ex.moveTo(0, EY(0)); ex.lineTo(ec.width, EY(0)); ex.stroke();
-    ex.strokeStyle = '#a371f7'; ex.lineWidth = 2; ex.beginPath();
-    for (var i=0;i<n;i++){
-      var x = i/(eq.length-1)*ec.width, y = EY(eq[i]);
-      if (i) ex.lineTo(x,y); else ex.moveTo(x,y);
-    }
-    ex.stroke();
-    ex.lineTo((n-1)/(eq.length-1)*ec.width, EY(0)); ex.lineTo(0, EY(0)); ex.closePath();
-    ex.fillStyle = 'rgba(163,113,247,.15)'; ex.fill();
-    if (p < 1) requestAnimationFrame(edraw);
-  }
-  requestAnimationFrame(edraw);
+  document.getElementById('trades').innerHTML = d.trades.map(function(t){
+    return '<tr><td>' + t.time + '</td><td class="' + (t.side === 'BUY' ? 'buy' : 'sell') + '">' + t.side +
+      '</td><td>' + t.entry.toFixed(5) + '</td><td>' + t.score + '%</td><td>' + t.result +
+      '</td><td>' + t.net_pips + '</td></tr>';
+  }).join('') || '<tr><td colspan="6">No runs yet</td></tr>';
 }).catch(function(e){
-  document.getElementById('signals').innerHTML = '<div class="sig sell">Load error: ' + e.message + '</div>';
+  document.getElementById('signal').textContent = 'Load error: ' + e.message;
 });
 </script>
 </body>
