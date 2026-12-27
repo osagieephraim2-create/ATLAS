@@ -34,7 +34,6 @@ def swings(c):
         if c[i]["l"] < min(c[i-2]["l"], c[i-1]["l"], c[i+1]["l"], c[i+2]["l"]):
             raw.append(dict(i=i, known=i+2, kind="L", price=c[i]["l"]))
     raw.sort(key=lambda x: (x["i"], x["kind"]))
-    # Compress to alternating H-L-H-L, keeping the more extreme swing
     clean = []
     for s in raw:
         if clean and clean[-1]["kind"] == s["kind"]:
@@ -56,14 +55,10 @@ def find_setups(c):
     sw, found = swings(c), []
     diag = dict(swings=len(sw), patterns=0, triggers=0, room_rejected=0)
     for idx in range(5, len(sw)):
-        # Six alternating swings. Long: L H L H L H is not used;
-        # long uses prev high/low, HH, HL, minor high, pullback low
         s = sw[idx-5:idx+1]
         kinds = "".join(x["kind"] for x in s)
         side = 0
-        if kinds == "LHLHLH":
-            # s: L0 H0 L1 H1(HH) L2(HL) H2(minor) -- need pullback after, handled next idx
-            continue
+        major = base = minor = pull = None
         if kinds == "HLHLHL":
             prev_h, prev_l, hh, hl, minor, pull = s
             if hh["price"] > prev_h["price"] and hl["price"] > prev_l["price"] \
@@ -116,6 +111,9 @@ def features(s):
             min(s["atr"], 10)/10, 1.0 if s["hour"] in (8, 9, 13, 14) else 0.0,
             min(s["leg_pips"], 40)/40]
 
+def sigmoid(z):
+    return 1 / (1 + math.exp(-z))
+
 def bot4_train(c, setups):
     labelled = [(s, outcome(c, s)) for s in setups]
     labelled = [(s, y) for s, y in labelled if y is not None]
@@ -127,11 +125,17 @@ def bot4_train(c, setups):
     for _ in range(300):
         for s, y in train:
             x = features(s)
-            p = 1 / (1 + math.exp(-sum(wi*xi for wi, xi in zip(w, x))))
+            p = sigmoid(sum(wi*xi for wi, xi in zip(w, x)))
             for k in range(6):
                 w[k] += 0.05 * (y - p) * x[k]
-    correct = sum(1 for s, y in test
-                  if (1/(1+math.exp(-sum(wi*xi for wi, xi in zip(w, features(s)))))) >= 0.5) == (y == 1))
+    correct = 0
+    for s, y in test:
+        x = features(s)
+        p = sigmoid(sum(wi*xi for wi, xi in zip(w, x)))
+        predicted_win = p >= 0.5
+        actual_win = y == 1
+        if predicted_win == actual_win:
+            correct += 1
     acc = round(100 * correct / len(test), 1) if test else None
     note = (f"Trained on {len(train)} patterns, tested on {len(test)} unseen. "
             f"Prediction accuracy {acc}%. Weights {[round(x,2) for x in w]}. "
@@ -148,7 +152,7 @@ def bot3_predict(setups, weights):
             s["score"] = max(5, min(92, score))
         else:
             x = features(s)
-            p = 1 / (1 + math.exp(-sum(wi*xi for wi, xi in zip(weights, x))))
+            p = sigmoid(sum(wi*xi for wi, xi in zip(weights, x)))
             s["score"] = round(max(5, min(95, p * 100)))
     return setups
 
