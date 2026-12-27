@@ -8,7 +8,6 @@ PIP = 0.0001
 COST_PIPS = 2.0
 TARGET_GROSS = 6.0
 STOP_NET = 6.0
-MIN_ROOM_PIPS = 6.0
 SESSION_START, SESSION_END = 7, 17
 
 def fetch():
@@ -52,8 +51,8 @@ def atr_pips(c, i, n=14):
     return (sum(vals) / len(vals)) / PIP
 
 def find_setups(c):
-    sw, found = swings(c), []
-    diag = dict(swings=len(sw), patterns=0, triggers=0, room_rejected=0)
+    sw, found, rooms = swings(c), [], []
+    diag = dict(swings=len(sw), patterns=0, triggers=0)
     for idx in range(5, len(sw)):
         s = sw[idx-5:idx+1]
         kinds = "".join(x["kind"] for x in s)
@@ -79,9 +78,7 @@ def find_setups(c):
             diag["triggers"] += 1
             entry = c[j+1]["o"]
             room = (major["price"] - entry) / PIP if side == 1 else (entry - major["price"]) / PIP
-            if room < MIN_ROOM_PIPS:
-                diag["room_rejected"] += 1
-                break
+            rooms.append(round(room, 1))
             leg = max(abs(major["price"] - base["price"]) / PIP, 1)
             pull_pct = abs(major["price"] - pull["price"]) / PIP / leg * 100
             found.append(dict(side=side, entry_i=j+1, entry=entry, room=round(room, 1),
@@ -92,6 +89,7 @@ def find_setups(c):
     for s in sorted(found, key=lambda x: x["entry_i"]):
         if s["entry_i"] not in seen:
             seen.add(s["entry_i"]); clean.append(s)
+    diag["rooms"] = rooms
     return clean, diag
 
 def outcome(c, s):
@@ -107,7 +105,7 @@ def outcome(c, s):
     return None
 
 def features(s):
-    return [1.0, min(s["room"], 20)/20, s["pullback_pct"]/100,
+    return [1.0, min(max(s["room"], 0), 20)/20, s["pullback_pct"]/100,
             min(s["atr"], 10)/10, 1.0 if s["hour"] in (8, 9, 13, 14) else 0.0,
             min(s["leg_pips"], 40)/40]
 
@@ -132,9 +130,7 @@ def bot4_train(c, setups):
     for s, y in test:
         x = features(s)
         p = sigmoid(sum(wi*xi for wi, xi in zip(w, x)))
-        predicted_win = p >= 0.5
-        actual_win = y == 1
-        if predicted_win == actual_win:
+        if (p >= 0.5) == (y == 1):
             correct += 1
     acc = round(100 * correct / len(test), 1) if test else None
     note = (f"Trained on {len(train)} patterns, tested on {len(test)} unseen. "
@@ -146,7 +142,7 @@ def bot3_predict(setups, weights):
     for s in setups:
         if all(v == 0 for v in weights):
             score = 50
-            score += 10 if s["room"] >= 12 else 5
+            score += 10 if s["room"] >= 6 else 0 if s["room"] >= 3 else -10
             score += 10 if 25 <= s["pullback_pct"] <= 60 else -10 if s["pullback_pct"] > 75 else 0
             score += 8 if 3 <= s["atr"] <= 7 else -12 if s["atr"] < 2.5 else -5
             s["score"] = max(5, min(92, score))
