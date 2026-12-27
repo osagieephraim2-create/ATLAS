@@ -146,35 +146,78 @@ async function load() {
 load();
 setInterval(load, 60000);
 
-/* Generated ambient music: soft pad chord + slow pentatonic notes. No file needed. */
-let audio = null, musicOn = false, noteTimer = null;
+/* Generated calming music + rain. No file needed. */
+let audio = null, musicOn = false, noteTimer = null, dropTimer = null;
 const btn = document.getElementById("musicBtn");
+
+function makeRain(master) {
+  const len = audio.sampleRate * 3;
+  const buffer = audio.createBuffer(1, len, audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < len; i++) {
+    const white = Math.random() * 2 - 1;
+    last = (last + 0.02 * white) / 1.02;
+    data[i] = last * 3.2;
+  }
+  const src = audio.createBufferSource();
+  src.buffer = buffer; src.loop = true;
+  const low = audio.createBiquadFilter();
+  low.type = "lowpass"; low.frequency.value = 1400;
+  const high = audio.createBiquadFilter();
+  high.type = "highpass"; high.frequency.value = 350;
+  const rainGain = audio.createGain();
+  rainGain.gain.value = 0.55;
+  const lfo = audio.createOscillator();
+  lfo.frequency.value = 0.07;
+  const lfoGain = audio.createGain();
+  lfoGain.gain.value = 0.14;
+  lfo.connect(lfoGain); lfoGain.connect(rainGain.gain);
+  src.connect(low); low.connect(high); high.connect(rainGain); rainGain.connect(master);
+  src.start(); lfo.start();
+}
+
+function droplet(master) {
+  if (!musicOn) return;
+  const f = 900 + Math.random() * 1400;
+  const o = audio.createOscillator();
+  o.type = "sine";
+  o.frequency.setValueAtTime(f, audio.currentTime);
+  o.frequency.exponentialRampToValueAtTime(f * 0.55, audio.currentTime + 0.09);
+  const g = audio.createGain();
+  g.gain.setValueAtTime(0.0, audio.currentTime);
+  g.gain.linearRampToValueAtTime(0.035 + Math.random() * 0.04, audio.currentTime + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.22);
+  o.connect(g); g.connect(master);
+  o.start(); o.stop(audio.currentTime + 0.25);
+  dropTimer = setTimeout(() => droplet(master), 120 + Math.random() * 700);
+}
+
 function startMusic() {
   audio = new (window.AudioContext || window.webkitAudioContext)();
   const master = audio.createGain();
   master.gain.value = 0.0;
   master.connect(audio.destination);
-  master.gain.linearRampToValueAtTime(0.16, audio.currentTime + 2);
+  master.gain.linearRampToValueAtTime(0.42, audio.currentTime + 2.5);
   const filter = audio.createBiquadFilter();
-  filter.type = "lowpass"; filter.frequency.value = 900;
+  filter.type = "lowpass"; filter.frequency.value = 750;
   filter.connect(master);
-  // Am9 pad: A2 E3 B3 C4
-  [110, 164.81, 246.94, 261.63].forEach((f, i) => {
+  [130.81, 196.0, 246.94, 293.66].forEach((f, i) => {
     const o = audio.createOscillator();
-    o.type = i < 2 ? "sine" : "triangle";
-    o.frequency.value = f;
+    o.type = "sine"; o.frequency.value = f;
     const g = audio.createGain();
-    g.gain.value = i < 2 ? 0.20 : 0.07;
+    g.gain.value = i < 2 ? 0.16 : 0.055;
     const lfo = audio.createOscillator();
-    lfo.frequency.value = 0.05 + i * 0.03;
+    lfo.frequency.value = 0.04 + i * 0.02;
     const lfoGain = audio.createGain();
-    lfoGain.gain.value = 0.03;
+    lfoGain.gain.value = 0.035;
     lfo.connect(lfoGain); lfoGain.connect(g.gain);
     o.connect(g); g.connect(filter);
     o.start(); lfo.start();
   });
-  // Slow pentatonic sparkle notes
-  const notes = [440, 523.25, 587.33, 659.25, 783.99, 880];
+  makeRain(master);
+  droplet(master);
+  const notes = [392, 440, 493.88, 587.33, 659.25];
   function pluck() {
     if (!musicOn) return;
     const f = notes[Math.floor(Math.random() * notes.length)];
@@ -182,11 +225,11 @@ function startMusic() {
     o.type = "sine"; o.frequency.value = f;
     const g = audio.createGain();
     g.gain.setValueAtTime(0.0, audio.currentTime);
-    g.gain.linearRampToValueAtTime(0.08, audio.currentTime + 0.05);
-    g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 2.8);
+    g.gain.linearRampToValueAtTime(0.07, audio.currentTime + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 4.5);
     o.connect(g); g.connect(master);
-    o.start(); o.stop(audio.currentTime + 3);
-    noteTimer = setTimeout(pluck, 1800 + Math.random() * 2600);
+    o.start(); o.stop(audio.currentTime + 4.8);
+    noteTimer = setTimeout(pluck, 3500 + Math.random() * 4500);
   }
   pluck();
   audio._master = master;
@@ -194,16 +237,17 @@ function startMusic() {
 function stopMusic() {
   if (!audio) return;
   clearTimeout(noteTimer);
-  audio._master.gain.linearRampToValueAtTime(0.0, audio.currentTime + 0.8);
+  clearTimeout(dropTimer);
+  audio._master.gain.linearRampToValueAtTime(0.0, audio.currentTime + 1.0);
   const a = audio;
-  setTimeout(() => a.close(), 900);
+  setTimeout(() => a.close(), 1100);
   audio = null;
 }
 btn.addEventListener("click", () => {
   musicOn = !musicOn;
   if (musicOn) {
     startMusic();
-    btn.textContent = "♪ Playing";
+    btn.textContent = "🌧 Playing";
     btn.classList.add("playing");
   } else {
     stopMusic();
