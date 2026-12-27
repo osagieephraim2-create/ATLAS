@@ -9,6 +9,8 @@ COST_PIPS = 2.0
 TARGET_GROSS = 6.0
 STOP_NET = 6.0
 MAX_HOLD = 12
+MIN_LEG_PIPS = 12.0
+BOT1_MIN_SCORE = 60
 TIME_OFFSET_HOURS = 2
 
 def fetch():
@@ -53,7 +55,6 @@ def atr_pips(c, i, n=14):
     return (sum(vals) / len(vals)) / PIP
 
 def wick_features(c, pull_i, trigger_i, side):
-    """Wicks as stability evidence. All values in pips except close_pos 0..1."""
     p, t = c[pull_i], c[trigger_i]
     if side == 1:
         rejection = (min(p["o"], p["c"]) - p["l"]) / PIP
@@ -74,9 +75,8 @@ def wick_features(c, pull_i, trigger_i, side):
            round(sum(wicks)/len(wicks), 1), round(close_pos, 2)
 
 def find_setups(c):
-    """True surf: HH then HL, bounce entry. LL then LH, bounce entry."""
     sw, found, rooms = swings(c), [], []
-    diag = dict(swings=len(sw), patterns=0, triggers=0)
+    diag = dict(swings=len(sw), patterns=0, small_leg_rejected=0, triggers=0)
     for idx in range(3, len(sw)):
         s = sw[idx-3:idx+1]
         kinds = "".join(x["kind"] for x in s)
@@ -91,6 +91,10 @@ def find_setups(c):
             if ll["price"] < prev_l["price"] and lh["price"] < prev_h["price"]:
                 side, major, base, pull = -1, ll, prev_h, lh
         if side == 0:
+            continue
+        leg = abs(major["price"] - base["price"]) / PIP
+        if leg < MIN_LEG_PIPS:
+            diag["small_leg_rejected"] += 1
             continue
         diag["patterns"] += 1
         for j in range(pull["known"], min(pull["known"]+8, len(c)-1)):
@@ -108,8 +112,7 @@ def find_setups(c):
             entry = c[j+1]["o"]
             room = (major["price"] - entry) / PIP if side == 1 else (entry - major["price"]) / PIP
             rooms.append(round(room, 1))
-            leg = max(abs(major["price"] - base["price"]) / PIP, 1)
-            pull_pct = abs(major["price"] - pull["price"]) / PIP / leg * 100
+            pull_pct = abs(major["price"] - pull["price"]) / PIP / max(leg, 1) * 100
             rej, opp, avg_wick, close_pos = wick_features(c, pull["i"], j, side)
             found.append(dict(side=side, entry_i=j+1, entry=entry, room=round(room, 1),
                               pullback_pct=round(pull_pct, 1), atr=round(atr_pips(c, j), 2),
@@ -122,7 +125,6 @@ def find_setups(c):
         if s["entry_i"] not in seen:
             seen.add(s["entry_i"]); clean.append(s)
     diag["rooms"] = rooms
-    diag["setup_hours"] = [s["hour"] for s in clean]
     return clean, diag
 
 def outcome(c, s):
@@ -169,9 +171,10 @@ def bot4_train(c, setups):
         if (p >= 0.5) == (y == 1):
             correct += 1
     acc = round(100 * correct / len(test), 1) if test else None
+    base = round(100 * sum(1 for s, y in test if y == 0) / len(test), 1) if test else None
     note = (f"Trained on {len(train)} patterns, tested on {len(test)} unseen. "
-            f"Prediction accuracy {acc}%. Weights {[round(x,2) for x in w]}. "
-            "Rule changes still need your approval.")
+            f"Accuracy {acc}% vs always-predict-loss {base}%. "
+            f"Weights {[round(x,2) for x in w]}. Rule changes need your approval.")
     return w, acc, len(labelled), note
 
 def bot3_predict(setups, weights):
@@ -190,11 +193,14 @@ def bot3_predict(setups, weights):
             s["score"] = round(max(5, min(95, p * 100)))
     return setups
 
-def run_trader(c, setups, conservative=False):
+def run_trader(c, setups, conservative=False, min_score=0):
     trades, busy_until = [], -1
     daily = defaultdict(lambda: dict(losses=0, pips=0.0))
-    diag = dict(busy_blocked=0, daily_blocked=0, retest_missed=0)
+    diag = dict(busy_blocked=0, daily_blocked=0, retest_missed=0, score_blocked=0)
     for s in setups:
+        if s["score"] < min_score:
+            diag["score_blocked"] += 1
+            continue
         entry_i, entry = s["entry_i"], s["entry"]
         if conservative:
             ok = False
@@ -243,10 +249,10 @@ def run_trader(c, setups, conservative=False):
     return trades, diag
 
 def bot1_trader(c, setups):
-    return run_trader(c, setups, conservative=False)
+    return run_trader(c, setups, conservative=False, min_score=BOT1_MIN_SCORE)
 
 def bot2_challenger(c, setups):
-    return run_trader(c, setups, conservative=True)
+    return run_trader(c, setups, conservative=True, min_score=0)
 
 def scoreboard(trades):
     closed = [t for t in trades if t["net_pips"] is not None]
@@ -276,14 +282,14 @@ if __name__ == "__main__":
     s1, s2 = scoreboard(bot1), scoreboard(bot2)
     last = candles[-1]
     fresh = None
-    if setups and setups[-1]["entry_i"] >= len(candles) - 3:
+    if setups and setups[-1]["entry_i"] >= len(candles) - 3 and setups[-1]["score"] >= BOT1_MIN_SCORE:
         x = setups[-1]
         fresh = dict(side="BUY" if x["side"] == 1 else "SELL", score=x["score"])
     bot5_state, bot5_note = bot5_executor(s1, fresh)
     bots = [
-        dict(name="Bot 1 · Trader", job="EUR/USD true surf HH/HL bounce, wick features on",
+        dict(name="Bot 1 · Trader", job="EUR/USD surf, leg 12+ pips, Bot 3 score 60+ only",
              state="PAPER", note="Main bot. Judged first.", **s1),
-        dict(name="Bot 2 · Challenger", job="EUR/USD Surf, conservative retest entry",
+        dict(name="Bot 2 · Challenger", job="EUR/USD surf, raw retest entry, no score filter",
              state="SHADOW", note="Must beat Bot 1 or be deleted.", **s2),
         dict(name="Bot 3 · Prediction", job="Pattern recognizer with wick stability features",
              state="TRAINED" if accuracy is not None else "LEARNING",
@@ -311,4 +317,5 @@ if __name__ == "__main__":
     print("Bot1:", s1, "blocked:", diag1)
     print("Bot2:", s2, "blocked:", diag2)
     print("Bot3 accuracy:", accuracy)
+    print("Bot4:", learn_note)
     print("Bot5:", bot5_state)
