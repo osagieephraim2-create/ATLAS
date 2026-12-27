@@ -11,7 +11,7 @@ STOP_NET = 12.0
 MAX_HOLD = 96
 MIN_LEG_PIPS = 12.0
 TIME_OFFSET_HOURS = 2
-HISTORY_CHUNKS = 2
+HISTORY_CHUNKS = 1
 
 def fetch(interval="5min", end_date=None):
     params = dict(symbol=SYMBOL, interval=interval, outputsize=5000,
