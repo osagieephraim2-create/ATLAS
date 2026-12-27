@@ -53,6 +53,7 @@ def atr_pips(c, i, n=14):
     return (sum(vals) / len(vals)) / PIP
 
 def find_setups(c):
+    """Entry at pullback bounce, not breakout. Surf toward and through major HH/LL."""
     sw, found, rooms = swings(c), [], []
     diag = dict(swings=len(sw), patterns=0, triggers=0)
     for idx in range(5, len(sw)):
@@ -73,9 +74,16 @@ def find_setups(c):
         if side == 0:
             continue
         diag["patterns"] += 1
-        for j in range(pull["known"], min(pull["known"]+16, len(c)-1)):
-            broke = c[j]["c"] > minor["price"] if side == 1 else c[j]["c"] < minor["price"]
-            if not broke:
+        for j in range(pull["known"], min(pull["known"]+8, len(c)-1)):
+            if side == 1:
+                bounce = c[j]["c"] > c[j-1]["h"] and c[j]["c"] > c[j]["o"]
+                invalid = c[j]["l"] < pull["price"] - 2*PIP
+            else:
+                bounce = c[j]["c"] < c[j-1]["l"] and c[j]["c"] < c[j]["o"]
+                invalid = c[j]["h"] > pull["price"] + 2*PIP
+            if invalid:
+                break
+            if not bounce:
                 continue
             diag["triggers"] += 1
             entry = c[j+1]["o"]
@@ -247,7 +255,7 @@ if __name__ == "__main__":
         fresh = dict(side="BUY" if x["side"] == 1 else "SELL", score=x["score"])
     bot5_state, bot5_note = bot5_executor(s1, fresh)
     bots = [
-        dict(name="Bot 1 · Trader", job="EUR/USD Surf, immediate pullback break, all hours in training",
+        dict(name="Bot 1 · Trader", job="EUR/USD Surf, pullback bounce entry, all hours in training",
              state="PAPER", note="Main bot. Judged first.", **s1),
         dict(name="Bot 2 · Challenger", job="EUR/USD Surf, conservative retest entry",
              state="SHADOW", note="Must beat Bot 1 or be deleted.", **s2),
