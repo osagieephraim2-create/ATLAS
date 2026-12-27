@@ -1,5 +1,5 @@
-"""ATLAS v3: EUR/USD, H1 direction + M5 HH/HL surf, five bots, paper only."""
-import json, os, math, datetime as dt, urllib.request
+"""ATLAS v3: EUR/USD, M5 surf, wick rejection entry test, paper only."""
+import json, os, math, datetime as dt, urllib.request, urllib.parse
 from collections import defaultdict
 
 UTC = dt.timezone.utc
@@ -11,11 +11,14 @@ STOP_NET = 12.0
 MAX_HOLD = 48
 MIN_LEG_PIPS = 12.0
 TIME_OFFSET_HOURS = 2
+HISTORY_CHUNKS = 4
 
-def fetch(interval="5min"):
-    url = ("https://api.twelvedata.com/time_series?symbol=" + SYMBOL +
-           "&interval=" + interval + "&outputsize=5000&timezone=UTC&apikey=" +
-           os.environ["TWELVE_KEY"])
+def fetch(interval="5min", end_date=None):
+    params = dict(symbol=SYMBOL, interval=interval, outputsize=5000,
+                  timezone="UTC", apikey=os.environ["TWELVE_KEY"])
+    if end_date:
+        params["end_date"] = end_date.strftime("%Y-%m-%d %H:%M:%S")
+    url = "https://api.twelvedata.com/time_series?" + urllib.parse.urlencode(params)
     with urllib.request.urlopen(url, timeout=60) as r:
         j = json.load(r)
     if "values" not in j:
@@ -29,6 +32,17 @@ def fetch(interval="5min"):
             rows.append(dict(t=t, o=float(x["open"]), h=float(x["high"]),
                              l=float(x["low"]), c=float(x["close"])))
     return sorted(rows, key=lambda x: x["t"])
+
+def fetch_history(interval="5min", chunks=HISTORY_CHUNKS):
+    all_rows, end = {}, None
+    for _ in range(chunks):
+        rows = fetch(interval, end_date=end)
+        if not rows:
+            break
+        for r in rows:
+            all_rows[r["t"]] = r
+        end = rows[0]["t"] + dt.timedelta(hours=TIME_OFFSET_HOURS)
+    return [all_rows[t] for t in sorted(all_rows)]
 
 def swings(c):
     raw = []
@@ -64,7 +78,6 @@ def ema_series(c, n=50):
     return out
 
 def annotate_h1(c5, setups, c1):
-    """H1 direction from last completed H1 candle: close vs EMA50 and EMA slope."""
     emas = ema_series(c1, 50)
     idx = 0
     for s in setups:
@@ -102,9 +115,21 @@ def wick_features(c, pull_i, trigger_i, side):
     return round(max(rejection, 0), 1), round(max(opposing, 0), 1), \
            round(sum(wicks)/len(wicks), 1), round(close_pos, 2)
 
-def find_setups(c, min_leg=MIN_LEG_PIPS):
+def make_setup(c, side, major, base, pull_price, pull_i, j):
+    entry = c[j+1]["o"]
+    leg = max(abs(major["price"] - base["price"]) / PIP, 1)
+    room = (major["price"] - entry) / PIP if side == 1 else (entry - major["price"]) / PIP
+    pull_pct = abs(major["price"] - pull_price) / PIP / leg * 100
+    rej, opp, avg_wick, close_pos = wick_features(c, pull_i, j, side)
+    return dict(side=side, entry_i=j+1, entry=entry, room=round(room, 1),
+                pullback_pct=round(pull_pct, 1), atr=round(atr_pips(c, j), 2),
+                hour=c[j]["t"].hour, leg_pips=round(leg, 1),
+                rejection_wick=rej, opposing_wick=opp, avg_wick=avg_wick,
+                close_pos=close_pos, h1_dir=0, aligned=False, score=50)
+
+def find_setups_control(c):
+    """Current: HH/HL confirmed swing, bounce entry."""
     sw, found = swings(c), []
-    diag = dict(swings=len(sw), patterns=0, small_leg_rejected=0, triggers=0)
     for idx in range(3, len(sw)):
         s = sw[idx-3:idx+1]
         kinds = "".join(x["kind"] for x in s)
@@ -120,11 +145,8 @@ def find_setups(c, min_leg=MIN_LEG_PIPS):
                 side, major, base, pull = -1, ll, prev_h, lh
         if side == 0:
             continue
-        leg = abs(major["price"] - base["price"]) / PIP
-        if leg < min_leg:
-            diag["small_leg_rejected"] += 1
+        if abs(major["price"] - base["price"]) / PIP < MIN_LEG_PIPS:
             continue
-        diag["patterns"] += 1
         for j in range(pull["known"], min(pull["known"]+8, len(c)-1)):
             if side == 1:
                 bounce = c[j]["c"] > c[j-1]["h"] and c[j]["c"] > c[j]["o"]
@@ -134,25 +156,65 @@ def find_setups(c, min_leg=MIN_LEG_PIPS):
                 invalid = c[j]["h"] > pull["price"] + 2*PIP
             if invalid:
                 break
-            if not bounce:
-                continue
-            diag["triggers"] += 1
-            entry = c[j+1]["o"]
-            room = (major["price"] - entry) / PIP if side == 1 else (entry - major["price"]) / PIP
-            pull_pct = abs(major["price"] - pull["price"]) / PIP / max(leg, 1) * 100
-            rej, opp, avg_wick, close_pos = wick_features(c, pull["i"], j, side)
-            found.append(dict(side=side, entry_i=j+1, entry=entry, room=round(room, 1),
-                              pullback_pct=round(pull_pct, 1), atr=round(atr_pips(c, j), 2),
-                              hour=c[j]["t"].hour, leg_pips=round(leg, 1),
-                              rejection_wick=rej, opposing_wick=opp,
-                              avg_wick=avg_wick, close_pos=close_pos,
-                              h1_dir=0, aligned=False, score=50))
-            break
+            if bounce:
+                found.append(make_setup(c, side, major, base, pull["price"], pull["i"], j))
+                break
     seen, clean = set(), []
     for s in sorted(found, key=lambda x: x["entry_i"]):
         if s["entry_i"] not in seen:
             seen.add(s["entry_i"]); clean.append(s)
-    return clean, diag
+    return clean
+
+def find_setups_wick(c):
+    """Option C: after HH, wick rejection in pullback zone is the trigger."""
+    sw, found = swings(c), []
+    for idx in range(2, len(sw)):
+        s = sw[idx-2:idx+1]
+        kinds = "".join(x["kind"] for x in s)
+        side = 0
+        major = base = guard = None
+        if kinds == "HLH":
+            prev_h, prev_l, hh = s
+            if hh["price"] > prev_h["price"]:
+                side, major, base, guard = 1, hh, prev_l, prev_l["price"]
+        elif kinds == "LHL":
+            prev_l, prev_h, ll = s
+            if ll["price"] < prev_l["price"]:
+                side, major, base, guard = -1, ll, prev_h, prev_h["price"]
+        if side == 0:
+            continue
+        leg = abs(major["price"] - base["price"]) / PIP
+        if leg < MIN_LEG_PIPS:
+            continue
+        for j in range(major["known"], min(major["known"]+24, len(c)-1)):
+            x = c[j]
+            rng = max(x["h"] - x["l"], PIP)
+            if side == 1:
+                if x["l"] <= guard:
+                    break
+                pulled = (major["price"] - x["l"]) / PIP >= 3
+                lower = (min(x["o"], x["c"]) - x["l"]) / PIP
+                upper = (x["h"] - max(x["o"], x["c"])) / PIP
+                trigger = pulled and lower >= 2 and lower > upper \
+                    and x["c"] > x["o"] and (x["c"] - x["l"]) / rng >= 0.7
+                pull_price = x["l"]
+            else:
+                if x["h"] >= guard:
+                    break
+                pulled = (x["h"] - major["price"]) / PIP >= 3
+                upper = (x["h"] - max(x["o"], x["c"])) / PIP
+                lower = (min(x["o"], x["c"]) - x["l"]) / PIP
+                trigger = pulled and upper >= 2 and upper > lower \
+                    and x["c"] < x["o"] and (x["h"] - x["c"]) / rng >= 0.7
+                pull_price = x["h"]
+            if trigger:
+                found.append(make_setup(c, side, major, base, pull_price, j, j))
+                break
+    seen, clean = set(), []
+    for s in sorted(found, key=lambda x: x["entry_i"]):
+        if s["entry_i"] not in seen:
+            seen.add(s["entry_i"]); clean.append(s)
+    return clean
 
 def trade_net(c, s, target_gross, stop_net, max_hold=MAX_HOLD, cost=COST_PIPS):
     target = s["entry"] + s["side"] * target_gross * PIP
@@ -172,9 +234,6 @@ def trade_net(c, s, target_gross, stop_net, max_hold=MAX_HOLD, cost=COST_PIPS):
 def outcome(c, s):
     net = trade_net(c, s, TARGET_GROSS, STOP_NET)
     return None if net is None else (1 if net > 0 else 0)
-
-def flipped(setups):
-    return [dict(s, side=-s["side"]) for s in setups]
 
 def payoff_sweep(c, setups, cost=COST_PIPS):
     rows = []
@@ -201,6 +260,14 @@ def fixed_report(c, setups, label):
     return dict(group=label, runs=len(nets), win_rate=round(100*wins/len(nets), 1),
                 net=round(sum(nets), 1), expectancy=round(sum(nets)/len(nets), 2))
 
+def split_reports(c, setups, prefix):
+    half = len(setups) // 2
+    return [fixed_report(c, setups, prefix + "_all"),
+            fixed_report(c, setups[:half], prefix + "_first_half"),
+            fixed_report(c, setups[half:], prefix + "_second_half"),
+            fixed_report(c, [s for s in setups if s["aligned"]], prefix + "_h1_aligned"),
+            fixed_report(c, [s for s in setups if not s["aligned"]], prefix + "_counter_h1")]
+
 def features(s):
     return [1.0, min(max(s["room"], 0), 20)/20, s["pullback_pct"]/100,
             min(s["atr"], 10)/10, 1.0 if 7 <= s["hour"] < 17 else 0.0,
@@ -215,7 +282,7 @@ def bot4_train(c, setups):
     labelled = [(s, outcome(c, s)) for s in setups]
     labelled = [(s, y) for s, y in labelled if y is not None]
     if len(labelled) < 40:
-        return [0.0]*11, None, len(labelled), "Collecting labelled patterns. Training starts at 40 samples."
+        return [0.0]*11, None, len(labelled), "Collecting labelled patterns."
     split = int(len(labelled) * 0.7)
     train, test = labelled[:split], labelled[split:]
     w = [0.0]*11
@@ -229,9 +296,9 @@ def bot4_train(c, setups):
                   if (sigmoid(sum(wi*xi for wi, xi in zip(w, features(s)))) >= 0.5) == (y == 1))
     acc = round(100 * correct / len(test), 1) if test else None
     base = round(100 * sum(1 for s, y in test if y == 0) / len(test), 1) if test else None
-    note = (f"Trained on {len(train)}, tested on {len(test)} unseen. "
+    note = (f"Wick setups trained on {len(train)}, tested on {len(test)} unseen. "
             f"Accuracy {acc}% vs always-predict-loss {base}%. "
-            f"Weights {[round(x,2) for x in w]}. Rule changes need your approval.")
+            f"Weights {[round(x,2) for x in w]}.")
     return w, acc, len(labelled), note
 
 def bot3_predict(setups, weights):
@@ -290,74 +357,66 @@ def scoreboard(trades):
                 net_pips=net,
                 expectancy=round(net/len(closed), 2) if closed else None)
 
-def bot5_executor(bot1_score, fresh_signal):
-    passed = (bot1_score["runs"] >= 100 and (bot1_score["win_rate"] or 0) >= 55
-              and (bot1_score["expectancy"] or 0) > 0.5)
+def bot5_executor(bot_score, fresh_signal):
+    passed = (bot_score["runs"] >= 100 and (bot_score["win_rate"] or 0) >= 55
+              and (bot_score["expectancy"] or 0) > 0.5)
     if not passed:
-        return "LOCKED", "No pass, no auto-trading. Needs 100 runs, 55%+ winrate at 15/12 payoff, expectancy above +0.5."
+        return "LOCKED", "No pass, no auto-trading. Needs 100 runs, 55%+ winrate, expectancy above +0.5."
     if not fresh_signal:
-        return "READY", "Bot 1 passed. Waiting for a fresh signal. Demo account first."
-    return "TICKET READY", f"Demo order ticket: {fresh_signal['side']} EUR/USD. Broker not connected yet."
+        return "READY", "Passed. Waiting for fresh signal. Demo first."
+    return "TICKET READY", f"Demo ticket: {fresh_signal['side']} EUR/USD. Broker not connected."
 
 if __name__ == "__main__":
-    candles = fetch("5min")
-    candles_h1 = fetch("1h")
-    setups, diag = find_setups(candles)
-    setups = annotate_h1(candles, setups, candles_h1)
-    aligned = [s for s in setups if s["aligned"]]
-    counter = [s for s in setups if not s["aligned"]]
-    weights, accuracy, samples, learn_note = bot4_train(candles, setups)
-    setups = bot3_predict(setups, weights)
-    aligned = [s for s in setups if s["aligned"]]
-    counter = [s for s in setups if not s["aligned"]]
-    bot1, diag1 = run_trader(candles, aligned)
-    bot2, diag2 = run_trader(candles, counter)
+    candles = fetch_history("5min", HISTORY_CHUNKS)
+    candles_h1 = fetch_history("1h", 2)
+    control = annotate_h1(candles, find_setups_control(candles), candles_h1)
+    wick = annotate_h1(candles, find_setups_wick(candles), candles_h1)
+    weights, accuracy, samples, learn_note = bot4_train(candles, wick)
+    wick = bot3_predict(wick, weights)
+    bot1, diag1 = run_trader(candles, control)
+    bot2, diag2 = run_trader(candles, wick)
     s1, s2 = scoreboard(bot1), scoreboard(bot2)
-    reports = [fixed_report(candles, setups, "all"),
-               fixed_report(candles, aligned, "h1_aligned"),
-               fixed_report(candles, counter, "counter_h1"),
-               fixed_report(candles, flipped(aligned), "fade_aligned")]
+    reports = split_reports(candles, control, "control") + split_reports(candles, wick, "wick")
     last = candles[-1]
     fresh = None
-    if aligned and aligned[-1]["entry_i"] >= len(candles) - 3:
-        x = aligned[-1]
+    if wick and wick[-1]["entry_i"] >= len(candles) - 3:
+        x = wick[-1]
         fresh = dict(side="BUY" if x["side"] == 1 else "SELL", score=x["score"])
-    bot5_state, bot5_note = bot5_executor(s1, fresh)
+    bot5_state, bot5_note = bot5_executor(s2, fresh)
     bots = [
-        dict(name="Bot 1 · Trader", job="H1 aligned M5 surf, target 15 stop 12, cost 1.0",
-             state="PAPER", note="Main bot. Judged first.", **s1),
-        dict(name="Bot 2 · Challenger", job="Counter-H1 M5 surf, same payoff",
-             state="SHADOW", note="Proves whether H1 filter matters.", **s2),
-        dict(name="Bot 3 · Prediction", job="Pattern recognizer, wicks plus H1 alignment",
+        dict(name="Bot 1 · Trader", job="Control: 2-candle swing confirm, bounce entry",
+             state="PAPER", note="Old entry, judged against wick.", **s1),
+        dict(name="Bot 2 · Challenger", job="Wick rejection entry, Option C",
+             state="SHADOW", note="Earlier entry, must beat control.", **s2),
+        dict(name="Bot 3 · Prediction", job="Wick pattern recognizer",
              state="TRAINED" if accuracy is not None else "LEARNING",
              runs=samples, win_rate=accuracy, net_pips="–", expectancy="–",
-             note="Win rate shown is prediction accuracy on unseen patterns."),
-        dict(name="Bot 4 · Learning", job="Trainer, aligned vs counter analysis",
+             note="Accuracy on unseen wick setups."),
+        dict(name="Bot 4 · Learning", job="Trainer, control vs wick split-half",
              state="TRAINING", runs=samples, win_rate=None, net_pips="–", expectancy="–",
              note=learn_note),
-        dict(name="Bot 5 · Auto-Trading", job="Executor only, no strategy of its own",
+        dict(name="Bot 5 · Auto-Trading", job="Executor only",
              state=bot5_state, runs=0, win_rate=None, net_pips=0, expectancy="–",
              note=bot5_note),
     ]
     data = dict(price=last["c"],
                 asof=(last["t"] + dt.timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M"),
                 stale=dt.datetime.now(UTC) - last["t"] > dt.timedelta(minutes=20),
-                signal=fresh, bots=bots, trades=bot1[-20:][::-1])
+                signal=fresh, bots=bots, trades=bot2[-20:][::-1])
     os.makedirs("site", exist_ok=True)
     json.dump(data, open("site/data.json", "w"))
     for name in ("index.html", "sw.js"):
         if os.path.exists(name):
             with open(name) as a, open("site/" + name, "w") as b:
                 b.write(a.read())
-    print(data["asof"], "M5 candles:", len(candles), "H1 candles:", len(candles_h1),
-          "diag:", diag, "setups:", len(setups),
-          "aligned:", len(aligned), "counter:", len(counter), "labelled:", samples)
-    print("Bot1 aligned:", s1, "blocked:", diag1)
-    print("Bot2 counter:", s2, "blocked:", diag2)
+    print(data["asof"], "M5 candles:", len(candles), "from", candles[0]["t"],
+          "control setups:", len(control), "wick setups:", len(wick), "labelled:", samples)
+    print("Bot1 control:", s1, "blocked:", diag1)
+    print("Bot2 wick:", s2, "blocked:", diag2)
     print("Bot3 accuracy:", accuracy)
     print("Bot4:", learn_note)
-    print("Fixed 15/12 reports:", reports)
-    print("Aligned sweep best 5:", payoff_sweep(candles, aligned)[:5])
-    print("Counter sweep best 3:", payoff_sweep(candles, counter)[:3])
-    print("All sweep cost2 stress best 3:", payoff_sweep(candles, setups, cost=2.0)[:3])
+    print("Reports:", reports)
+    print("Control sweep best 3:", payoff_sweep(candles, control)[:3])
+    print("Wick sweep best 3:", payoff_sweep(candles, wick)[:3])
+    print("Wick sweep cost2 stress best 3:", payoff_sweep(candles, wick, cost=2.0)[:3])
     print("Bot5:", bot5_state)
