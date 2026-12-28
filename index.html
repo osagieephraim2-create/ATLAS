@@ -112,7 +112,7 @@ async function load() {
     if (d.signal) {
       big.textContent = d.signal.side;
       big.className = "big " + (d.signal.side === "BUY" ? "buy" : "sell");
-      note.textContent = "Fresh wick rejection setup, H1 aligned. Bot 3 score " + d.signal.score + ". Paper only.";
+      note.textContent = "Fresh wick rejection setup, counter-H1 mean reversion. Bot 3 score " + d.signal.score + ". Paper only.";
     } else {
       big.textContent = "WAIT";
       big.className = "big wait";
