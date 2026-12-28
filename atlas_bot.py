@@ -327,25 +327,25 @@ if __name__ == "__main__":
     wick = bot3_predict(wick, weights)
     aligned = [s for s in wick if s["aligned"]]
     counter = [s for s in wick if not s["aligned"]]
-    bot1, diag1 = run_trader(candles, aligned)
-    bot2, diag2 = run_trader(candles, counter)
+    bot1, diag1 = run_trader(candles, counter)
+    bot2, diag2 = run_trader(candles, aligned)
     s1, s2 = scoreboard(bot1), scoreboard(bot2)
     half = len(wick) // 2
     reports = [fixed_report(candles, wick, "wick_all"),
                fixed_report(candles, wick[:half], "wick_first_half"),
                fixed_report(candles, wick[half:], "wick_second_half"),
-               fixed_report(candles, aligned, "wick_h1_aligned"),
-               fixed_report(candles, counter, "wick_counter_h1")]
+               fixed_report(candles, counter, "wick_counter_h1"),
+               fixed_report(candles, aligned, "wick_h1_aligned")]
     last = candles[-1]
     fresh = None
-    if aligned and aligned[-1]["entry_i"] >= len(candles) - 3:
-        x = aligned[-1]
+    if counter and counter[-1]["entry_i"] >= len(candles) - 3:
+        x = counter[-1]
         fresh = dict(side="BUY" if x["side"] == 1 else "SELL", score=x["score"])
     bot5_state, bot5_note = bot5_executor(s1, fresh)
     bots = [
-        dict(name="Bot 1 · Trader", job="Wick rejection + H1 aligned, target 15 stop 12",
-             state="PAPER", note="Main bot. Promoted on evidence.", **s1),
-        dict(name="Bot 2 · Challenger", job="Wick rejection counter-H1",
+        dict(name="Bot 1 · Trader", job="Wick rejection counter-H1, target 15 stop 12",
+             state="PAPER", note="Main bot. Mean reversion, promoted on correct-time evidence.", **s1),
+        dict(name="Bot 2 · Challenger", job="Wick rejection + H1 aligned",
              state="SHADOW", note="Must beat Bot 1 or be deleted.", **s2),
         dict(name="Bot 3 · Prediction", job="Wick pattern recognizer",
              state="TRAINED" if accuracy is not None else "LEARNING",
@@ -369,13 +369,13 @@ if __name__ == "__main__":
             with open(name) as a, open("site/" + name, "w") as b:
                 b.write(a.read())
     print(data["asof"], "M5 candles:", len(candles), "from", candles[0]["t"],
-          "wick setups:", len(wick), "aligned:", len(aligned),
-          "counter:", len(counter), "labelled:", samples)
-    print("Bot1 wick aligned:", s1, "blocked:", diag1)
-    print("Bot2 wick counter:", s2, "blocked:", diag2)
+          "wick setups:", len(wick), "counter:", len(counter),
+          "aligned:", len(aligned), "labelled:", samples)
+    print("Bot1 wick counter:", s1, "blocked:", diag1)
+    print("Bot2 wick aligned:", s2, "blocked:", diag2)
     print("Bot3 accuracy:", accuracy)
     print("Bot4:", learn_note)
     print("Reports:", reports)
-    print("Aligned sweep best 3:", payoff_sweep(candles, aligned)[:3])
+    print("Counter sweep best 3:", payoff_sweep(candles, counter)[:3])
     print("Wick sweep cost2 stress best 3:", payoff_sweep(candles, wick, cost=2.0)[:3])
     print("Bot5:", bot5_state)
