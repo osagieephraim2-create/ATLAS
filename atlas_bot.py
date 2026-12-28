@@ -10,7 +10,7 @@ TARGET_GROSS = 15.0
 STOP_NET = 12.0
 MAX_HOLD = 96
 MIN_LEG_PIPS = 12.0
-TIME_OFFSET_HOURS = 2
+TIME_OFFSET_HOURS = 0
 HISTORY_CHUNKS = 1
 
 def fetch(interval="5min", end_date=None):
